@@ -18,3 +18,9 @@ QA.txt
 
 # --- Generated example outputs: keep one curated sample in examples/, ignore the rest of out/ ---
 out/
+
+# --- Sample 3D models: keep only one STL + one STEP (Цилиндр), ignore the rest of the test set ---
+data/doc-1782987733/Stl/*
+!data/doc-1782987733/Stl/Цилиндр.stl
+data/doc-1783095684/Step/*
+!data/doc-1783095684/Step/Цилиндр.stp
