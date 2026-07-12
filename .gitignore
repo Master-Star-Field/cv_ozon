@@ -1,0 +1,20 @@
+# --- Python / env ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# --- Third-party cloned code (fetched separately, not authored here) ---
+DSINE/
+
+# --- Agent working notes (internal task-analysis docs, not part of the submission) ---
+AGENT.md
+docs/agent/
+
+# --- Task statement / organizer Q&A (requirements, not our deliverable) ---
+docs/*.pdf
+QA.txt
+
+# --- Generated example outputs: keep one curated sample in examples/, ignore the rest of out/ ---
+out/

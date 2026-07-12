@@ -1,0 +1,87 @@
+"""Базовый интерфейс датчиков и типы показаний (Reading).
+
+Датчики намеренно НЕ зависят от 3D-движка визуализации (PyVista): показания
+считаются аналитически по мешу (проекция пинхол-модели и трассировка лучей).
+Это делает пайплайн оценки детерминированным, тестируемым и не завязанным на
+OpenGL, а также позволяет свободно менять набор датчиков.
+"""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+import numpy as np
+import trimesh
+
+
+@dataclass
+class WorldState:
+    """Состояние мира в момент захвата.
+
+    mesh  : меш объекта В МИРОВЫХ координатах (уже сдвинут на текущее положение
+            на ленте). Датчики работают именно с ним.
+    t     : время симуляции, с.
+    speed : скорость ленты, мм/с.
+    """
+
+    mesh: trimesh.Trimesh
+    t: float = 0.0
+    speed: float = 0.0
+
+
+class Reading(ABC):
+    """Базовый класс показаний датчика."""
+
+    kind: str = "reading"
+
+
+@dataclass
+class SilhouetteReading(Reading):
+    """Силуэт объекта с калиброванной камеры (для space carving)."""
+
+    kind = "silhouette"
+    mask: np.ndarray                 # (H, W) bool — силуэт объекта
+    P: np.ndarray                    # (3, 4) матрица проекции world->pixel
+    K: np.ndarray                    # (3, 3) intrinsics
+    Rt: np.ndarray                   # (3, 4) extrinsics [R|t] world->cam
+    cam_position: np.ndarray         # (3,) позиция камеры в мире
+    size: tuple[int, int]            # (W, H) в пикселях
+    name: str = "camera"
+
+
+@dataclass
+class HeightmapReading(Reading):
+    """Карта высот верхней поверхности (2.5D) в координатах ленты."""
+
+    kind = "heightmap"
+    height: np.ndarray               # (ny, nx) высота z или NaN где нет объекта
+    x_coords: np.ndarray             # (nx,) мировые X центров ячеек, мм
+    y_coords: np.ndarray             # (ny,) мировые Y центров ячеек, мм
+    name: str = "laser"
+
+
+class Sensor(ABC):
+    """Абстрактный датчик."""
+
+    name: str = "sensor"
+
+    @abstractmethod
+    def capture(self, world: WorldState) -> Reading:
+        """Снять одно показание с текущего состояния мира."""
+        raise NotImplementedError
+
+
+def build_default_rig(cameras_cfg, laser_cfg, noise_cfg) -> list[Sensor]:
+    """Собирает стандартный набор датчиков из конфигурации.
+
+    Возвращает список Sensor. Чтобы поменять состав (например, добавить/убрать
+    камеру или заменить лазер), достаточно изменить эту функцию или собрать
+    список датчиков вручную — остальной пайплайн не меняется.
+    """
+    from .camera import DepthCamera
+    from .laser import LaserProfiler
+
+    rig: list[Sensor] = [DepthCamera(cfg, noise_cfg) for cfg in cameras_cfg]
+    grid_step = getattr(laser_cfg, "grid_step", 2.0)
+    rig.append(LaserProfiler(laser_cfg, noise_cfg, grid_step=grid_step))
+    return rig

@@ -1,0 +1,113 @@
+"""Второе окно: 3-D представление объекта, восстановленное из датчиков.
+
+Показывает воксельную реконструкцию (visual hull), наложенный оценённый
+bounding box и таблицу сравнения «оценка ↔ эталон».
+"""
+from __future__ import annotations
+
+import numpy as np
+import pyvista as pv
+
+from .estimate import Estimate
+from .groundtruth import GroundTruth
+from .reconstruct import Reconstruction
+
+CAT_COLOR = {"B": "#2e7d32", "C": "#c62828", "D": "#f9a825"}
+
+
+def reconstruction_grid(recon: Reconstruction) -> pv.DataSet:
+    """Воксельная заполненность -> блочная поверхность занятых вокселей."""
+    nx, ny, nz = recon.occ.shape
+    grid = pv.ImageData(
+        dimensions=(nx + 1, ny + 1, nz + 1),
+        spacing=(recon.voxel, recon.voxel, recon.voxel),
+        origin=tuple(recon.origin),
+    )
+    grid.cell_data["occ"] = recon.occ.flatten(order="F").astype(np.uint8)
+    return grid.threshold(0.5, scalars="occ")
+
+
+def add_reconstruction(
+    p: pv.Plotter,
+    recon: Reconstruction,
+    est: Estimate,
+    gt: GroundTruth,
+) -> None:
+    body = reconstruction_grid(recon)
+    if body.n_points:
+        p.add_mesh(body, color="#4fc3f7", show_edges=False, opacity=1.0)
+
+    # оценённый AABB (по облаку реконструкции)
+    if len(recon.points):
+        lo = recon.points.min(0)
+        hi = recon.points.max(0)
+        box = pv.Box(bounds=(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
+        p.add_mesh(box, style="wireframe", color="yellow", line_width=2)
+
+    p.add_text("3-D reconstruction from sensors", position="upper_edge",
+               font_size=12, color="white")
+    p.add_text(_compare_table(est, gt), position="lower_left", font_size=11,
+               font="courier", color="white")
+    p.show_axes()
+    p.set_background("#101418")
+
+
+def _compare_table(est: Estimate, gt: GroundTruth) -> str:
+    e, g = est.decision.dims_sorted, gt.decision.dims_sorted
+    lines = [
+        "                EST          GT(STL)",
+        f"dims (mm)  {e[0]:6.0f}/{e[1]:3.0f}/{e[2]:3.0f}  "
+        f"{g[0]:6.0f}/{g[1]:3.0f}/{g[2]:3.0f}",
+        f"max K       {est.max_K:6.2f}       {gt.max_K:6.2f}",
+        f"round       {str(est.is_round):>6}       {str(gt.is_round):>6}",
+        f"category    {est.decision.category:>6}       {gt.decision.category:>6}",
+        "",
+        ("MATCH" if est.decision.category == gt.decision.category
+         else "MISMATCH"),
+    ]
+    return "\n".join(lines)
+
+
+def show_reconstruction(recon, est, gt, off_screen=False, screenshot=None):
+    """Открывает отдельное окно с реконструкцией (или сохраняет PNG)."""
+    p = pv.Plotter(off_screen=off_screen, title="Реконструкция объекта")
+    add_reconstruction(p, recon, est, gt)
+    if screenshot:
+        p.show(screenshot=screenshot, auto_close=True)
+    else:
+        p.show()
+    return p
+
+
+def save_reconstruction_views(recon, est, gt, prefix, azimuths=(45, 135, 225, 315),
+                              elevation_deg=22.0, window=(900, 700)):
+    """Сохраняет 3-D реконструкцию с НЕСКОЛЬКИХ ракурсов (разные азимуты).
+
+    prefix: путь-префикс; файлы -> f"{prefix}_view{az}.png". Возвращает список.
+    """
+    if len(recon.points):
+        lo = recon.points.min(0)
+        hi = recon.points.max(0)
+        center = 0.5 * (lo + hi)
+        radius = 2.3 * float(np.linalg.norm(hi - lo)) / 2.0
+    else:
+        center, radius = np.zeros(3), 500.0
+    el = np.radians(elevation_deg)
+
+    p = pv.Plotter(off_screen=True, window_size=window, title="Реконструкция")
+    add_reconstruction(p, recon, est, gt)
+    p.show(auto_close=False)
+    paths = []
+    for az in azimuths:
+        a = np.radians(az)
+        eye = center + radius * np.array(
+            [np.cos(el) * np.cos(a), np.cos(el) * np.sin(a), np.sin(el)]
+        )
+        p.camera_position = [tuple(eye), tuple(center), (0, 0, 1)]
+        p.reset_camera()  # подгоняем дистанцию, чтобы объект+bbox влезали в кадр
+        p.render()
+        path = f"{prefix}_view{int(az)}.png"
+        p.screenshot(path)
+        paths.append(path)
+    p.close()
+    return paths
