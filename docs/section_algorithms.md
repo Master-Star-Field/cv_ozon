@@ -423,11 +423,11 @@ python -m scripts.analysis.sweep_sections "data/Stl/Цилиндр.stl"
 ## 13. Порядок sensor-решения
 
 ```text
-AABB из H
-  -> если вне [10,10,10]..[450,320,320]: C
+AABB из H -> предварительный voxel budget
+  -> OBB поверхности вне [10,10,10]..[450,320,320]: C
   -> occupancy-сечения мировых XYZ
   -> laser-profile circle fit
-  -> если отрицательно и maxK >= 0.78: OBB mesh-сечения
+  -> если отрицательно: OBB mesh-сечения без world-axis K gate
   -> K>0.8 + требуемая полоса: D
   -> иначе: B
 ```
@@ -451,7 +451,6 @@ fine-шагом 1 мм, если coarse-результат отрицатель�
 | `MAX_SECTION_ASPECT` | 1.35 | быстрый отсев occupancy |
 | `MIN_ROUND_SPAN_MM` | 15 мм | персистентность сечений |
 | `MIN_LASER_ROUND_SPAN_MM` | 20 мм | персистентность профилей |
-| `SURFACE_REFINE_K_MARGIN` | 0.02 | запуск mesh-сечений |
 | `ARC_MIN_SPAN_DEG` | 120° | наблюдаемая дуга |
 | `ARC_MAX_RMS_RATIO` | 0.06 | качество fit |
 | `ARC_FULL_TOL` | 0.35 | согласование полного круга |

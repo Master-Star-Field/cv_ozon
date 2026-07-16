@@ -18,6 +18,10 @@ python -m scripts.benchmarks.latency --refinement auto --budget-ms 1500
 python -m scripts.benchmarks.reconstruction_quality --voxel 3 --adaptive-step 1
 python -m scripts.benchmarks.camera_ab --refinement auto
 python -m scripts.benchmarks.noise
+python -m scripts.benchmarks.poses --modes strict --refinement auto
+python -m scripts.benchmarks.segmentation --csv out/segmentation_natural.csv
+python -m scripts.benchmarks.poses --camera-input rgb-segmented --modes strict
+python -m scripts.benchmarks.mask_free --poses natural yaw45 yaw90_shift roll90_shift oblique
 ```
 
 ## neural

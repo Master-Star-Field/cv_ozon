@@ -14,7 +14,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-from .reconstruction import adaptive_marching_cubes, sample_sensor_field
+from .reconstruction import (
+    adaptive_marching_cubes,
+    aggregate_camera_fields,
+    sample_camera_evidence,
+    sample_sensor_field,
+)
 from .sensors.base import HeightmapReading, Reading, SilhouetteReading
 
 
@@ -35,6 +40,7 @@ class Reconstruction:
     surface_normals: np.ndarray | None = None  # (S,3) нормали поверхности
     surface_faces: np.ndarray | None = None    # (F,3) треугольники поверхности
     surface_confidence: np.ndarray | None = None  # (S,) уверенность [0,1]
+    surface_uncertainty_mm: np.ndarray | None = None  # (S,) ожидаемая ошибка, мм
     surface_source: np.ndarray | None = None      # 0 envelope, 1 camera, 2 laser, 3 both
     measured_points: np.ndarray | None = None     # прямые XYZ-точки лазера
     field: np.ndarray | None = None             # signed fusion field
@@ -44,6 +50,11 @@ class Reconstruction:
     free_evidence: np.ndarray | None = None     # число камер, доказавших free
     laser_support: np.ndarray | None = None     # voxel в узкой полосе laser surface
     state: np.ndarray | None = None             # FREE / UNKNOWN / OCCUPIED
+    uncertainty_mm: np.ndarray | None = None    # metric uncertainty coarse field
+    camera_fusion_mode: str = "strict"
+    camera_consensus_vetoes: int = 1
+    calibration_uncertainty_mm: float = 0.5
+    camera_outlier_sigma: float = 3.0
     adaptive_step: float | None = None           # fine surface step, мм
     adaptive_blocks: int = 0                     # число уточнённых sparse-блоков
     refinement_status: str = "not_requested"    # applied / skipped_* / failed
@@ -63,18 +74,39 @@ def _split(readings: list[Reading]):
 
 def _signed_silhouettes(
     silhouettes: list[SilhouetteReading],
-) -> list[tuple[SilhouetteReading, np.ndarray]]:
-    """Преобразовать бинарные маски камер в signed distance fields."""
+) -> list[tuple[SilhouetteReading, np.ndarray, np.ndarray, np.ndarray]]:
+    """Преобразовать soft/binary маски камер в signed pixel fields."""
     import cv2
 
     result = []
     for reading in silhouettes:
-        mask = reading.mask.astype(np.uint8)
-        inside = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-        outside = cv2.distanceTransform(
-            1 - mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
-        )
-        result.append((reading, inside - outside))
+        if reading.foreground_probability is not None:
+            probability = np.clip(
+                np.asarray(reading.foreground_probability, np.float32),
+                1e-6, 1.0 - 1e-6,
+            )
+            if probability.shape != reading.mask.shape:
+                raise ValueError(
+                    f"Probability shape {probability.shape} != mask "
+                    f"{reading.mask.shape} для {reading.name}"
+                )
+            sdf = float(reading.boundary_sigma_px) * np.log(
+                probability / (1.0 - probability)
+            )
+        else:
+            mask = reading.mask.astype(np.uint8)
+            inside = cv2.distanceTransform(
+                mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+            )
+            outside = cv2.distanceTransform(
+                1 - mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+            )
+            sdf = inside - outside
+        grad_v, grad_u = np.gradient(sdf.astype(np.float32))
+        result.append((
+            reading, sdf.astype(np.float32), grad_u.astype(np.float32),
+            grad_v.astype(np.float32),
+        ))
     return result
 
 
@@ -83,6 +115,7 @@ def _update_surface_metadata(recon: Reconstruction) -> None:
     points = recon.surface_points
     if points is None or not len(points) or recon.field is None:
         recon.surface_confidence = np.zeros(0, dtype=float)
+        recon.surface_uncertainty_mm = np.zeros(0, dtype=float)
         recon.surface_source = np.zeros(0, dtype=np.uint8)
         return
     local = (points - recon.origin - recon.voxel * 0.5) / recon.voxel
@@ -95,10 +128,19 @@ def _update_surface_metadata(recon: Reconstruction) -> None:
     laser_hits = recon.laser_support[
         indices[:, 0], indices[:, 1], indices[:, 2]
     ].astype(float)
+    uncertainty = recon.uncertainty_mm[
+        indices[:, 0], indices[:, 1], indices[:, 2]
+    ].astype(float)
+    uncertainty = np.where(np.isfinite(uncertainty), uncertainty, recon.voxel * 4)
     camera_confidence = np.clip(boundary_hits.astype(float) / 2.0, 0.0, 1.0)
-    recon.surface_confidence = np.clip(
+    evidence_confidence = np.clip(
         0.65 * camera_confidence + 0.35 * laser_hits, 0.0, 1.0
     )
+    metric_confidence = np.exp(-uncertainty / max(recon.voxel, 1e-6))
+    recon.surface_confidence = np.clip(
+        evidence_confidence * metric_confidence, 0.0, 1.0
+    )
+    recon.surface_uncertainty_mm = uncertainty
     recon.surface_source = (
         (boundary_hits > 0).astype(np.uint8)
         + 2 * (laser_hits > 0).astype(np.uint8)
@@ -112,6 +154,10 @@ def visual_hull(
     adaptive_step: float | None = None,
     adaptive_block_cells: int = 8,
     adaptive_max_blocks: int = 2500,
+    camera_fusion_mode: str = "strict",
+    camera_consensus_vetoes: int = 1,
+    calibration_uncertainty_mm: float = 0.5,
+    camera_outlier_sigma: float = 3.0,
 ) -> Reconstruction:
     sils, hms = _split(readings)
     if not hms:
@@ -160,7 +206,6 @@ def visual_hull(
     # Signed-distance поля силуэтов: положительно внутри, отрицательно снаружи.
     # В отличие от бинарного carving они сохраняют расстояние до границы и
     # позволяют Marching Cubes найти поверхность между центрами вокселей.
-    import cv2
     signed_sils = _signed_silhouettes(sils)
 
     # space carving силуэтами камер — только по УЖЕ занятым вокселям (экономия
@@ -173,61 +218,36 @@ def visual_hull(
             ).astype(np.float32)
             centers += voxel * 0.5
             keep = np.ones(len(centers), dtype=bool)
-            hom = np.concatenate(
-                [centers, np.ones((len(centers), 1), np.float32)], axis=1
+            values, metric_per_px, camera_uncertainties, in_view = (
+                sample_camera_evidence(
+                    centers, signed_sils,
+                    calibration_uncertainty_mm=calibration_uncertainty_mm,
+                )
             )
-            fusion = np.full(len(centers), np.inf, dtype=np.float32)
-            support = np.zeros(len(centers), dtype=np.uint8)
-            boundary_support = np.zeros(len(centers), dtype=np.uint8)
-            free = np.zeros(len(centers), dtype=np.uint8)
-            for s, sdf in signed_sils:
-                uvw = (s.P.astype(np.float32) @ hom.T).T
-                zc = uvw[:, 2]
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    uf = uvw[:, 0] / zc
-                    vf = uvw[:, 1] / zc
-                W, Hh = s.size
-                inb = (
-                    (zc > 1e-6) & (uf >= 0.0) & (uf <= W - 1.0)
-                    & (vf >= 0.0) & (vf <= Hh - 1.0)
-                )
-                # remap ограничивает размер одной выходной стороны SHRT_MAX;
-                # облако кандидатов поэтому интерполируем безопасными блоками.
-                sampled_parts = []
-                for start in range(0, len(uf), 30_000):
-                    stop = min(start + 30_000, len(uf))
-                    sampled_parts.append(cv2.remap(
-                        sdf, uf[start:stop].astype(np.float32).reshape(-1, 1),
-                        vf[start:stop].astype(np.float32).reshape(-1, 1),
-                        interpolation=cv2.INTER_LINEAR,
-                        borderMode=cv2.BORDER_CONSTANT, borderValue=-1e3,
-                    ).ravel())
-                sampled = np.concatenate(sampled_parts)
-                # пиксельное расстояние -> приближённое метрическое на глубине zc
-                mm_per_px = zc / max(float(s.K[0, 0]), 1e-6)
-                metric_sdf = sampled * mm_per_px
-                # remap возвращает borderValue вне изображения, но out-of-FOV
-                # означает UNKNOWN, а не отрицательное расстояние/free.
-                metric_sdf[~inb] = np.inf
-                fusion = np.minimum(fusion, metric_sdf)
-                tolerance_mm = np.maximum(
-                    mm_per_px * float(silhouette_tolerance_px), 0.0
-                )
-                contradicted = inb & (metric_sdf < -tolerance_mm)
-                supported = inb & (metric_sdf >= 0.0)
-                keep &= ~contradicted
-                support += supported.astype(np.uint8)
-                free += contradicted.astype(np.uint8)
-                boundary_support += (
-                    inb & (np.abs(metric_sdf) <= voxel)
-                ).astype(np.uint8)
+            fusion, camera_uncertainty = aggregate_camera_fields(
+                values, camera_uncertainties, camera_fusion_mode,
+                camera_consensus_vetoes, outlier_sigma=camera_outlier_sigma,
+            )
+            tolerance_mm = metric_per_px * float(silhouette_tolerance_px)
+            contradicted = in_view & (values < -tolerance_mm)
+            supported = in_view & (values >= 0.0)
+            free = contradicted.sum(axis=0).astype(np.uint8)
+            support = supported.sum(axis=0).astype(np.uint8)
+            boundary_support = (
+                in_view & (np.abs(values) <= voxel)
+            ).sum(axis=0).astype(np.uint8)
+            required_vetoes = (
+                1 if camera_fusion_mode == "strict"
+                else max(1, int(camera_consensus_vetoes))
+            )
+            keep &= free < required_vetoes
 
             laser_margin = (top - Z3).astype(np.float32)
             ii, jj, kk = idx[:, 0], idx[:, 1], idx[:, 2]
             laser_near = np.abs(laser_margin[ii, jj, kk]) <= voxel
 
             # Evidence semantics:
-            #   FREE     — хотя бы один сенсор исключил voxel;
+            #   FREE     — strict: один camera veto; robust: согласованный veto;
             #   OCCUPIED — непосредственно наблюдаемая полоса лазера или
             #              касательная граница хотя бы одного силуэта;
             #   UNKNOWN  — допустимая внутренность visual hull без depth.
@@ -246,6 +266,14 @@ def visual_hull(
             field = np.full(occ.shape, -voxel, dtype=np.float32)
             candidate_field = np.minimum(fusion, laser_margin[ii, jj, kk])
             field[idx[:, 0], idx[:, 1], idx[:, 2]] = candidate_field
+            uncertainty_grid = np.full(occ.shape, np.inf, dtype=np.float32)
+            laser_uncertainty = max(float(hm.uncertainty_mm), 1e-3)
+            candidate_uncertainty = np.where(
+                laser_margin[ii, jj, kk] <= fusion,
+                laser_uncertainty,
+                camera_uncertainty,
+            )
+            uncertainty_grid[ii, jj, kk] = candidate_uncertainty
             log_odds_grid = np.zeros(occ.shape, dtype=np.float32)
             camera_support_grid = np.zeros(occ.shape, dtype=np.uint8)
             camera_boundary_grid = np.zeros(occ.shape, dtype=np.uint8)
@@ -267,6 +295,7 @@ def visual_hull(
             free_evidence_grid = np.zeros(occ.shape, dtype=np.uint8)
             laser_support_grid = np.zeros(occ.shape, dtype=bool)
             state_grid = np.where(occ, UNKNOWN, FREE).astype(np.uint8)
+            uncertainty_grid = np.full(occ.shape, np.inf, dtype=np.float32)
     else:
         field = np.minimum(top - Z3, np.where(fp, voxel, -voxel)).astype(np.float32)
         log_odds_grid = np.zeros(occ.shape, dtype=np.float32)
@@ -276,6 +305,8 @@ def visual_hull(
         laser_support_grid = np.abs(top - Z3) <= voxel
         state_grid = np.where(occ, UNKNOWN, FREE).astype(np.uint8)
         state_grid[laser_support_grid & occ] = OCCUPIED
+        uncertainty_grid = np.full(occ.shape, np.inf, dtype=np.float32)
+        uncertainty_grid[laser_support_grid] = max(float(hm.uncertainty_mm), 1e-3)
 
     ci, cj, ck = np.where(occ)
     pts = np.stack(
@@ -286,6 +317,7 @@ def visual_hull(
     surface_normals = np.zeros((0, 3), dtype=float)
     surface_faces = np.zeros((0, 3), dtype=np.int32)
     surface_confidence = np.zeros(0, dtype=float)
+    surface_uncertainty_mm = np.zeros(0, dtype=float)
     surface_source = np.zeros(0, dtype=np.uint8)
     adaptive_blocks = 0
     refinement_status = "not_requested"
@@ -300,7 +332,11 @@ def visual_hull(
             surface_faces = faces.astype(np.int32)
             if adaptive_step is not None and 0.0 < adaptive_step < voxel:
                 evaluator = lambda query: sample_sensor_field(
-                    query, signed_sils, interp, outside_value=voxel
+                    query, signed_sils, interp, outside_value=voxel,
+                    camera_fusion_mode=camera_fusion_mode,
+                    camera_consensus_vetoes=camera_consensus_vetoes,
+                    calibration_uncertainty_mm=calibration_uncertainty_mm,
+                    camera_outlier_sigma=camera_outlier_sigma,
                 )
                 refined = adaptive_marching_cubes(
                     field,
@@ -352,11 +388,17 @@ def visual_hull(
         surface_points=surface_points, surface_normals=surface_normals,
         surface_faces=surface_faces,
         surface_confidence=surface_confidence, surface_source=surface_source,
+        surface_uncertainty_mm=surface_uncertainty_mm,
         measured_points=measured_points, field=field,
         log_odds=log_odds_grid, camera_support=camera_support_grid,
         camera_boundary_support=camera_boundary_grid,
         free_evidence=free_evidence_grid, laser_support=laser_support_grid,
         state=state_grid,
+        uncertainty_mm=uncertainty_grid,
+        camera_fusion_mode=camera_fusion_mode,
+        camera_consensus_vetoes=int(camera_consensus_vetoes),
+        calibration_uncertainty_mm=float(calibration_uncertainty_mm),
+        camera_outlier_sigma=float(camera_outlier_sigma),
         adaptive_step=(float(adaptive_step) if adaptive_step else None),
         adaptive_blocks=adaptive_blocks,
         refinement_status=refinement_status,
@@ -391,7 +433,11 @@ def refine_surface(
     )
     signed = _signed_silhouettes(silhouettes)
     evaluator = lambda points: sample_sensor_field(
-        points, signed, interpolator, outside_value=recon.voxel
+        points, signed, interpolator, outside_value=recon.voxel,
+        camera_fusion_mode=recon.camera_fusion_mode,
+        camera_consensus_vetoes=recon.camera_consensus_vetoes,
+        calibration_uncertainty_mm=recon.calibration_uncertainty_mm,
+        camera_outlier_sigma=recon.camera_outlier_sigma,
     )
     points, faces, normals, blocks = adaptive_marching_cubes(
         recon.field,

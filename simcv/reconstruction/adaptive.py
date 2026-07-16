@@ -14,6 +14,11 @@ from scipy.interpolate import RegularGridInterpolator
 from ..sensors.base import SilhouetteReading
 
 
+CameraField = tuple[
+    SilhouetteReading, np.ndarray, np.ndarray, np.ndarray
+]
+
+
 def _remap_flat(image: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Билинейный ``cv2.remap`` для длинного списка координат."""
     import cv2
@@ -32,23 +37,30 @@ def _remap_flat(image: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return np.concatenate(parts) if parts else np.zeros(0, np.float32)
 
 
-def sample_sensor_field(
+def sample_camera_evidence(
     points: np.ndarray,
-    signed_silhouettes: list[tuple[SilhouetteReading, np.ndarray]],
-    height_interpolator: RegularGridInterpolator,
-    outside_value: float,
-) -> np.ndarray:
-    """Вычислить поле visual hull в произвольных мировых XYZ-точках."""
-    points = np.asarray(points, dtype=np.float32)
-    laser_h = height_interpolator(points[:, [1, 0]])
-    fusion = np.where(
-        np.isfinite(laser_h), laser_h - points[:, 2], -abs(outside_value)
-    ).astype(np.float32)
-    if not signed_silhouettes or not len(points):
-        return fusion
+    camera_fields: list[CameraField],
+    calibration_uncertainty_mm: float = 0.5,
+):
+    """Поля камер в мм через Jacobian проекции.
 
-    hom = np.c_[points, np.ones(len(points), dtype=np.float32)]
-    for reading, sdf in signed_silhouettes:
+    Возвращает matrices ``(M,N)``: signed distance, mm/px, uncertainty и FOV.
+    Локальная нормализация ``d / ||J_pi^T grad(d)||`` учитывает fx/fy,
+    глубину и направление границы в изображении.
+    """
+    points = np.asarray(points, dtype=np.float32)
+    n = len(points)
+    if not camera_fields:
+        empty_f = np.empty((0, n), dtype=np.float32)
+        empty_b = np.empty((0, n), dtype=bool)
+        return empty_f, empty_f.copy(), empty_f.copy(), empty_b
+
+    hom = np.c_[points, np.ones(n, dtype=np.float32)]
+    values, scales, uncertainties, views = [], [], [], []
+    for reading, sdf, grad_u, grad_v in camera_fields:
+        Rt = reading.Rt.astype(np.float32)
+        camera = (Rt @ hom.T).T
+        xc, yc = camera[:, 0], camera[:, 1]
         uvw = (reading.P.astype(np.float32) @ hom.T).T
         depth = uvw[:, 2]
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -59,11 +71,113 @@ def sample_sensor_field(
             (depth > 1e-6) & (u >= 0.0) & (u <= width - 1.0)
             & (v >= 0.0) & (v <= height - 1.0)
         )
-        sampled = _remap_flat(sdf, u, v)
-        metric = sampled * depth / max(float(reading.K[0, 0]), 1e-6)
-        metric[~in_view] = np.inf  # вне FOV камера ничего не утверждает
-        fusion = np.minimum(fusion, metric.astype(np.float32))
-    return fusion
+        d = _remap_flat(sdf, u, v)
+        gu = _remap_flat(grad_u, u, v)
+        gv = _remap_flat(grad_v, u, v)
+
+        fx = max(float(reading.K[0, 0]), 1e-6)
+        fy = max(float(reading.K[1, 1]), 1e-6)
+        safe_z = np.maximum(depth, 1e-6)
+        # grad в системе камеры, затем в мировой системе через R^T.
+        grad_camera = np.column_stack((
+            gu * fx / safe_z,
+            gv * fy / safe_z,
+            -gu * fx * xc / (safe_z * safe_z)
+            - gv * fy * yc / (safe_z * safe_z),
+        ))
+        grad_world = grad_camera @ Rt[:, :3]
+        norm = np.linalg.norm(grad_world, axis=1)
+        fallback = safe_z / np.sqrt(fx * fy)
+        mm_per_px = fallback.copy()
+        np.divide(1.0, norm, out=mm_per_px, where=norm > 1e-7)
+        metric = d * mm_per_px
+        sigma_pixel = max(float(reading.boundary_sigma_px), 1e-3) * mm_per_px
+        sigma = np.sqrt(
+            sigma_pixel * sigma_pixel + calibration_uncertainty_mm ** 2
+        )
+        metric[~in_view] = np.inf
+        mm_per_px[~in_view] = np.inf
+        sigma[~in_view] = np.inf
+        values.append(metric.astype(np.float32))
+        scales.append(mm_per_px.astype(np.float32))
+        uncertainties.append(sigma.astype(np.float32))
+        views.append(in_view)
+    return (
+        np.stack(values), np.stack(scales), np.stack(uncertainties),
+        np.stack(views),
+    )
+
+
+def aggregate_camera_fields(
+    values: np.ndarray,
+    uncertainties: np.ndarray,
+    mode: str,
+    consensus_vetoes: int,
+    outlier_sigma: float = 3.0,
+):
+    """Объединить камеры строгим minimum или устойчивым consensus.
+
+    Visual hull требует minimum. В robust-режиме он заменяется вторым
+    минимумом только для статистически сильного одиночного отрицательного
+    veto: ближайшая следующая камера должна оставлять точку внутри. Два
+    согласованных отрицательных наблюдения сохраняют строгий minimum.
+    """
+    if values.shape[0] == 0:
+        n = values.shape[1]
+        return np.full(n, np.inf, np.float32), np.full(n, np.inf, np.float32)
+    if mode not in ("strict", "robust"):
+        raise ValueError(f"Неизвестный camera fusion mode: {mode}")
+    valid_count = np.isfinite(values).sum(axis=0)
+    order = np.argsort(values, axis=0)
+    columns = np.arange(values.shape[1])
+    selected = order[0].copy()
+    if mode == "robust" and values.shape[0] > 1:
+        first = order[0]
+        second = order[1]
+        first_value = values[first, columns]
+        first_sigma = uncertainties[first, columns]
+        second_value = values[second, columns]
+        isolated = (
+            (valid_count >= max(2, int(consensus_vetoes)))
+            & np.isfinite(first_sigma)
+            & (first_value < -float(outlier_sigma) * first_sigma)
+            & (second_value >= 0.0)
+        )
+        selected[isolated] = second[isolated]
+    field = values[selected, columns].copy()
+    sigma = uncertainties[selected, columns].copy()
+    field[valid_count == 0] = np.inf
+    sigma[valid_count == 0] = np.inf
+    return field.astype(np.float32), sigma.astype(np.float32)
+
+
+def sample_sensor_field(
+    points: np.ndarray,
+    signed_silhouettes: list[CameraField],
+    height_interpolator: RegularGridInterpolator,
+    outside_value: float,
+    camera_fusion_mode: str = "strict",
+    camera_consensus_vetoes: int = 1,
+    calibration_uncertainty_mm: float = 0.5,
+    camera_outlier_sigma: float = 3.0,
+) -> np.ndarray:
+    """Вычислить поле visual hull в произвольных мировых XYZ-точках."""
+    points = np.asarray(points, dtype=np.float32)
+    laser_h = height_interpolator(points[:, [1, 0]])
+    fusion = np.where(
+        np.isfinite(laser_h), laser_h - points[:, 2], -abs(outside_value)
+    ).astype(np.float32)
+    if not signed_silhouettes or not len(points):
+        return fusion
+    values, _, uncertainty, _ = sample_camera_evidence(
+        points, signed_silhouettes,
+        calibration_uncertainty_mm=calibration_uncertainty_mm,
+    )
+    camera, _ = aggregate_camera_fields(
+        values, uncertainty, camera_fusion_mode, camera_consensus_vetoes,
+        outlier_sigma=camera_outlier_sigma,
+    )
+    return np.minimum(fusion, camera)
 
 
 def adaptive_marching_cubes(

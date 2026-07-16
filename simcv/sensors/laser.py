@@ -95,4 +95,11 @@ class LaserProfiler(Sensor):
                 m = ~np.isnan(Z)
                 Z[m] += np.random.normal(0.0, std, size=m.sum())
 
-        return HeightmapReading(height=Z, x_coords=xs, y_coords=ys, name=self.name)
+        uncertainty = float(
+            getattr(self.noise, "laser_std_mm", 0.15)
+            if self.noise is not None else 0.15
+        )
+        return HeightmapReading(
+            height=Z, x_coords=xs, y_coords=ys, name=self.name,
+            uncertainty_mm=max(uncertainty, 1e-3),
+        )

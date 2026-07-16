@@ -47,7 +47,7 @@ def test_out_of_fov_is_unknown_and_does_not_carve_volume():
     P = np.array([[0, 0, 0, 1000], [0, 0, 0, 1000], [0, 0, 0, 1]])
     camera = _silhouette(P, np.zeros((10, 10), dtype=bool))
     recon = visual_hull([camera, hm], voxel=2.0, margin=0.0,
-                        taubin_iterations=0)
+                        taubin_iterations=0, camera_fusion_mode="strict")
 
     assert np.array_equal(recon.occ, baseline.occ)
     assert not np.any(recon.free_evidence)
@@ -63,7 +63,7 @@ def test_in_frame_background_carves_volume():
     P = np.array([[0, 0, 0, 5], [0, 0, 0, 5], [0, 0, 0, 1]])
     camera = _silhouette(P, np.zeros((10, 10), dtype=bool))
     recon = visual_hull([camera, hm], voxel=2.0, margin=0.0,
-                        taubin_iterations=0)
+                        taubin_iterations=0, camera_fusion_mode="strict")
 
     assert not np.any(recon.occ)
     assert np.any(recon.free_evidence)

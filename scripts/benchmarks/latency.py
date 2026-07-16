@@ -16,7 +16,7 @@ from simcv.sensors.base import WorldState, build_default_rig
 STAGES = ("load", "cameras", "laser", "reconstruct", "estimate", "refine", "reestimate")
 
 
-def timed_pipeline(path, rig, refinement: str):
+def timed_pipeline(path, rig, refinement: str, camera_fusion: str):
     np.random.seed(0)
     timings: dict[str, float] = {}
 
@@ -36,7 +36,8 @@ def timed_pipeline(path, rig, refinement: str):
     timings["laser"] = perf_counter() - started
 
     recon, result = infer_readings(
-        readings, refinement=refinement, timings=timings
+        readings, refinement=refinement, camera_fusion=camera_fusion,
+        timings=timings,
     )
     return timings, recon, result
 
@@ -47,6 +48,8 @@ def main(argv=None) -> int:
         "--refinement", choices=("off", "auto", "always"), default="auto"
     )
     parser.add_argument("--noise", action="store_true")
+    parser.add_argument("--camera-fusion", choices=("strict", "robust"),
+                        default=config.RECON.camera_fusion_mode)
     parser.add_argument(
         "--budget-ms", type=float, default=1500.0,
         help="целевой upper latency без GUI и ground truth",
@@ -62,7 +65,9 @@ def main(argv=None) -> int:
 
     rows = []
     for path in files:
-        timings, recon, result = timed_pipeline(path, rig, args.refinement)
+        timings, recon, result = timed_pipeline(
+            path, rig, args.refinement, args.camera_fusion
+        )
         total = sum(timings.values())
         core = sum(timings[key] for key in (
             "reconstruct", "estimate", "refine", "reestimate"

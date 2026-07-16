@@ -22,14 +22,15 @@ RGB-D, structured light и доступ к STL после стадии вирт�
 только реализациям `Sensor.capture()`:
 
 ```text
-STL ─→ virtual cameras ─→ SilhouetteReading ─┐
-  └─→ virtual laser  ─→ HeightmapReading ───┼─→ sensor inference
+STL ─→ virtual cameras ─→ RGBReading ─→ background segmenter ─┐
+  └─→ virtual laser  ─→ HeightmapReading ────────────────────┼─→ inference
   └─────────────────────────────────────────┘
                  отдельная ветка ground truth
 ```
 
-Промышленный inference начинается с `SilhouetteReading` и
-`HeightmapReading`.
+Production default начинается с `RGBReading` и `HeightmapReading` и извлекает
+soft masks без доступа к STL. `--camera-input masks` оставлен как идеальный
+baseline, `rgb-mvs` — как неудачный эксперимент без сегментации.
 
 ## 2. Камеры
 
@@ -53,12 +54,18 @@ p \sim K[R|t]X.
 $$
 
 Используется Basler-like sensor `2448×2048`, пиксель `3.45 мкм`, объектив
-`8 мм`. Штатная маска fusion имеет ширину `1224 px`.
+`8 мм`. RGB-сегментатор работает на ширине `612 px` (`1224 px` в HQ),
+mask-free plane sweep — `256 px` (`512 px` в HQ).
 
-Виртуальная камера растеризует объединение проекций всех треугольников.
-Back-face culling не применяется: ориентация нормалей импортированного STL не
-должна менять силуэт. Перекрывающиеся треугольники объединяются, а не
-интерпретируются как even-odd контур.
+Виртуальная RGB-камера рендерит текстурированный объект и ленту, но наружу
+отдаёт только RGB и калибровку. Внутренний z-buffer PyVista не доступен
+реконструктору.
+
+Основной сегментатор сравнивает кадр с empty-belt reference в Lab и по
+градиентам, компенсирует drift экспозиции, подавляет тени и запускает GrabCut.
+Laser height map проецируется в изображение как ROI, sure-foreground seeds и
+консервативный fallback для малоконтрастных товаров. STL/идеальная mask в этот
+модуль не передаются.
 
 ## 3. Лазер-профилометр
 
@@ -80,18 +87,47 @@ $$
 
 Оно хранится отдельно в `Reconstruction.measured_points`.
 
-## 4. Signed-distance fusion
+## 4. Экспериментальный mask-free plane sweep и depth fusion
 
-Для каждой маски заранее вычисляется signed distance:
+Для каждой reference-камеры перебираются fronto-parallel depth planes.
+Гипотеза выбирается по фотометрической согласованности локально
+нормализованной яркости и градиентов с другими камерами. Точка должна лежать в
+измеримом диапазоне `0 < z <= H(x,y)+3 мм`, после чего depth проверяется
+повторной проекцией в другой ракурс.
+
+Depth $D_m$ задаёт free-space перед первой поверхностью:
 
 $$
-D_m(u,v)=D_{inside}(u,v)-D_{outside}(u,v).
+G_m(X)=Z_m(X)-D_m(\pi_m(X)).
 $$
 
-Пиксельное расстояние переводится в миллиметры на глубине точки:
+Итоговое поле без масок:
 
 $$
-F_m(X)=D_m(\pi_m(X))\frac{z_c}{f_x}.
+F_{MVS}(X)=\min(H(x,y)-z,\ z,\ G_1(X),\ldots,G_5(X)).
+$$
+
+Невалидный MVS depth ничего не утверждает. Подробный вывод и пороги приведены
+в [reconstruction_math.md](reconstruction_math.md#17-экспериментальный-mask-free-rgb-mvs-тракт).
+
+## 5. Signed-distance fusion по полученным soft masks
+
+Одинаковый fusion используется для RGB-derived masks и идеального A/B baseline.
+
+Для каждой маски сохраняется soft foreground probability. Из неё строится
+logit signed field (для старого binary input остаётся distance-transform
+fallback):
+
+$$
+d_m^{px}(p)=\sigma_{px}\log
+\frac{P_m^{fg}(p)+\varepsilon}{1-P_m^{fg}(p)+\varepsilon}.
+$$
+
+Пиксельное расстояние переводится в миллиметры полным Jacobian проекции:
+
+$$
+F_m(X)=\frac{d_m^{px}(\pi_m(X))}
+{\|J_{\pi_m}(X)^T\nabla_pd_m^{px}(\pi_m(X))\|+\varepsilon}.
 $$
 
 Вне изображения камера возвращает не free, а отсутствие ограничения:
@@ -113,13 +149,15 @@ F(X)=\min(F_L(X),F_1(X),\ldots,F_5(X)).
 $$
 
 Уровень `F=0` задаёт поверхность visual hull, ограниченную лазером сверху.
-Выборка camera SDF билинейная.
+Выборка camera SDF и его градиента билинейная. Экспериментальный `robust`
+режим подавляет только статистически сильный одиночный camera veto; на чистом
+наборе он оказался хуже, поэтому штатный режим — `strict`.
 
-## 5. Семантика пространства
+## 6. Семантика пространства
 
 Coarse grid хранит три состояния:
 
-- `FREE` — хотя бы один сенсор исключил voxel;
+- `FREE` — в strict-режиме камера исключила voxel; robust требует два veto;
 - `UNKNOWN` — voxel допустим силуэтами, но поверхность не измерена;
 - `OCCUPIED` — voxel находится в измеренной laser band или около касательной
   silhouette boundary.
@@ -131,8 +169,10 @@ Coarse grid хранит три состояния:
 - близость к laser surface;
 - `surface_source`: envelope, camera, laser или camera+laser;
 - `surface_confidence`.
+- `surface_uncertainty_mm`, включающий pixel boundary scale и заданную ошибку
+  калибровки.
 
-## 6. Coarse reconstruction
+## 7. Coarse reconstruction
 
 XY-границы берутся из laser footprint с запасом `8 мм`. Z идёт от ленты до
 `max(H)+8 мм`.
@@ -140,7 +180,8 @@ XY-границы берутся из laser footprint с запасом `8 мм`
 Штатный voxel:
 
 - `3 мм` для объектов внутри допустимых габаритов;
-- `6 мм` после гарантированного решения C.
+- `6 мм`, если предварительный AABB вышел за габаритный диапазон; это только
+  budget hint, итоговое B/C всё равно пересчитывается по OBB.
 
 Векторизованно проецируются только кандидаты под laser height map. Сложность
 приблизительно:
@@ -155,7 +196,7 @@ $$
 остаются в `points` для совместимости, а `surface_points/surface_faces`
 описывают границу.
 
-## 7. Adaptive sparse surface
+## 8. Adaptive sparse surface
 
 Fine-алгоритм вынесен в `simcv/reconstruction/adaptive.py`.
 
@@ -177,7 +218,7 @@ Fine-алгоритм вынесен в `simcv/reconstruction/adaptive.py`.
 - `skipped_block_budget`;
 - `failed`.
 
-## 8. Online refinement policy
+## 9. Online refinement policy
 
 Оркестрация находится в `simcv.pipeline`.
 
@@ -186,16 +227,20 @@ Fine-алгоритм вынесен в `simcv/reconstruction/adaptive.py`.
   формального порога `K=0.8`;
 - `always` — fine для всей поверхности.
 
-Категория C завершает форму раньше: круглость не меняет маршрут. Online
+Предварительный AABB gate выбирает только coarse budget. Итоговая категория C
+считается по OBB и завершает форму раньше: круглость не меняет маршрут. Online
 `auto` ограничен `120` sparse-блоками. Это latency guard, а не признак
 конкретного объекта. При превышении pipeline сохраняет coarse mesh и low
 confidence; полный offline-режим использует отдельный лимит `2500` блоков.
 
-## 9. Геометрическая оценка
+## 10. Геометрическая оценка
 
-AABB вычисляется прямо из `HeightmapReading`. OBB — по surface points.
+AABB вычисляется прямо из `HeightmapReading`. OBB — по surface points. Решение
+B/C использует OBB, иначе один товар менял бы категорию при yaw=45°.
 
-Occupancy и mesh режутся плоскостями вдоль OBB axes. Для каждого значимого
+Быстрый occupancy pass использует мировые оси. Для любого отрицательного
+size-valid решения mesh дополнительно режется вдоль собственных OBB axes;
+это убирает world-axis gate для повернутых объектов. Для каждого значимого
 сечения:
 
 $$
@@ -210,7 +255,7 @@ $$
 Cylinder-specific completion удалён. В коде отсутствуют elongation/isotropy
 пороги, которые принудительно переводили вытянутый объект в D.
 
-## 10. Синхронизация
+## 11. Синхронизация
 
 Симулятор пока идеализирован: все sensors получают один неподвижный
 `WorldState`. Реальная система должна иметь hardware timestamps и encoder.
@@ -224,7 +269,22 @@ $$
 Для профилометра каждая строка должна использовать фактическую encoder
 position, а не номинальную постоянную скорость.
 
-## 11. Качество
+## 12. Качество
+
+Основной RGB-derived segmenter:
+
+- natural-поза без sensor noise: `11/11` категорий;
+- пять поз: `45/55`, F-score@5 мм `0.315`;
+- разрыв до ideal-mask baseline: 3 категории и `0.150` F-score.
+
+Mask-free RGB-MVS (`256 px`, 48 depth planes, voxel `3 мм`):
+
+- natural-поза: `10/11` категорий, F-score@5 мм около `0.14`;
+- пять поз: `38/55`, F-score@5 мм `0.122`;
+- core mean/p95/max: `1.50/2.91/4.11 с`.
+
+Следующие результаты относятся к legacy mask baseline и сохранены как верхняя
+контрольная точка текущей реализации.
 
 На 11 текущих STL:
 
@@ -247,21 +307,29 @@ F-score@5 мм:             0.709
 квадратными профилями, трубами, скруглёнными коробами, составными и
 пограничными объектами.
 
-## 12. Производительность
+Pose suite (`natural`, `yaw45`, `yaw90+shift`, `roll90+shift`, `oblique`) даёт
+55 сценариев. На текущем наборе strict даёт `48/55`, robust — `46/55`;
+surface F-score@5 мм равен соответственно `0.465` и `0.434`. Strict остаётся
+default. Актуальные цифры и список ошибок генерируются командой:
+
+```bash
+python -m scripts.benchmarks.poses --modes strict --refinement auto
+```
+
+## 13. Производительность
 
 CPU `auto` на текущем Mac:
 
-- core от готовых readings: максимум около `1.04 с`;
-- полный симулятор: среднее около `0.74 с`;
-- synthetic sensor generation может поднять total до `1.85 с`;
-- сплошной объём `450×320×320 мм`, около `1.97 млн` coarse-вокселей:
-  `0.95 с` от readings до решения.
+- core от готовых readings: среднее `0.60 с`, p95 `1.67 с`, max `2.14 с`;
+- полный симулятор: среднее `1.07 с`, p95 `2.35 с`, max `2.48 с`;
+- core budget `≤1.5 с`: `10/11`;
+- core-выброс — adaptive refinement цилиндра (`87` sparse-блоков).
 
 Synthetic camera/laser rendering нужен только тестбенчу. План CUDA backend,
 аппаратные варианты и end-to-end бюджет описаны в
 [performance.md](performance.md).
 
-## 13. Главные ограничения
+## 14. Главные ограничения
 
 1. Силуэт не сообщает depth вдоль луча.
 2. Visual hull не восстанавливает скрытые вогнутости.
@@ -270,3 +338,5 @@ Synthetic camera/laser rendering нужен только тестбенчу. П�
 5. Full triangle mesh дороже необходимых для категории секущих полос.
 6. Нет реальных timestamps, encoder deskew и calibration drift.
 7. SLA должен подтверждаться p99 на независимом worst-case наборе.
+8. Joint refinement extrinsics и sparse coarse voxel hash из полного Variant A
+   пока не реализованы; sparse является только fine-стадия.

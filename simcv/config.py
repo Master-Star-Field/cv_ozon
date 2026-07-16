@@ -149,6 +149,10 @@ class NoiseConfig:
     depth_std_mm: float = 0.3        # шум глубины камер
     laser_std_mm: float = 0.15       # шум лазера по высоте
     silhouette_dilate_px: int = 0    # огрубление силуэта (эмуляция сегментации)
+    silhouette_soft_sigma_px: float = 1.0  # ширина soft foreground boundary
+    rgb_sensor_std: float = 2.0            # шум RGB, уровни 8-bit
+    rgb_exposure_gain_std: float = 0.02    # frame-to-frame gain
+    rgb_exposure_bias_std: float = 1.5     # frame-to-frame offset, 8-bit
 
 
 NOISE = NoiseConfig()
@@ -158,6 +162,17 @@ NOISE = NoiseConfig()
 class ReconConfig:
     carve_width: int = 1224          # половина нативной ширины камеры
     silhouette_tolerance_px: float = 0.75  # subpixel uncertainty границы
+    camera_fusion_mode: str = "strict"    # robust включается для outlier stress/fault mode
+    camera_consensus_vetoes: int = 2       # сколько камер нужно для FREE
+    camera_calibration_uncertainty_mm: float = 0.5
+    camera_outlier_sigma: float = 3.0      # порог одиночного camera veto
+    rgb_mvs_width: int = 256               # mask-free plane-sweep input
+    rgb_mvs_depth_planes: int = 48
+    rgb_segmentation_width: int = 612      # class-agnostic background subtraction
+    rgb_segmentation_hq_width: int = 1224
+    segmentation_color_threshold: float = 16.0  # Lab-like score, 8-bit
+    segmentation_soft_width: float = 5.0
+    segmentation_roi_margin_px: int = 10
     adaptive_step_mm: float = 1.0     # fine surface band, включается явно
     auto_refine_k_margin: float = 0.05  # общая low-confidence зона у порога K
     auto_refine_max_blocks: int = 120   # latency guard для online auto-режима

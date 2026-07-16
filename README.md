@@ -15,6 +15,21 @@ pip install -r requirements.txt
 python run_simulation.py --stl "data/Stl/Цилиндр.stl"
 ```
 
+По умолчанию маски извлекаются из RGB относительно эталона пустой ленты. STL
+доступен только рендеру виртуального физического объекта; сегментатор получает
+RGB, калибровку камеры и laser height map.
+
+```bash
+# Реалистичный основной режим: RGB → foreground probability
+python run_simulation.py --stl "data/Stl/Цилиндр.stl" --camera-input rgb-segmented
+
+# Идеальная STL-маска только как верхний контрольный baseline
+python run_simulation.py --stl "data/Stl/Цилиндр.stl" --camera-input masks
+
+# Неудачный эксперимент без сегментации
+python run_simulation.py --stl "data/Stl/Цилиндр.stl" --camera-input rgb-mvs
+```
+
 Режимы уточнения:
 
 ```bash
@@ -34,30 +49,33 @@ python run_simulation.py --stl "data/Stl/Цилиндр.stl" --refinement always
 - `--offscreen` — сохранить GIF сцены и изображения реконструкции в `out/`;
 - `--no-recon-window` — не открывать окно облака;
 - `--camera-config old|new` — две старые или пять текущих камер;
+- `--camera-fusion strict|robust` — strict штатный; robust только для A/B
+  эксперимента legacy mask-тракта с camera outliers;
+- `--camera-input rgb-segmented|masks|rgb-mvs` — реальная RGB-сегментация,
+  идеальный baseline либо экспериментальный plane sweep;
+- `--save-segmentation` — сохранить RGB, empty-belt reference, mask и overlay;
+- `--pose natural|yaw45|yaw90_shift|roll90_shift|oblique` — показать объект в
+  одной из поз полного benchmark;
 - `--high-quality` — плотный исследовательский режим.
 
-## Текущий sensor pipeline
+## Основной RGB-segmented sensor pipeline
 
 ```text
-5 camera masks ─→ signed distance fields ─┐
-                                          ├─→ FREE / UNKNOWN / OCCUPIED
-laser profiles ─→ height map H(x,y) ─────┘
-                                                    │
-                                      coarse field, voxel 3 мм
-                                                    │
-                           Marching Cubes + surface confidence
-                                                    │
-                         auto: fine 1 мм только у порога K
-                                                    │
-                             OBB-сечения + laser profiles
-                                                    │
-                                      B / C / D + confidence
+current RGB + empty-belt reference ─→ background/GrabCut evidence ┐
+laser height map ─→ image ROI + measured-column fallback ─────────┤
+                                                                  ↓
+                                                     soft foreground masks
+                                                                  ↓
+                                              visual hull + laser height field
+                                                                  ↓
+                                                Marching Cubes + OBB + сечения
 ```
 
-Камера внутри силуэта не измеряет depth, поэтому внутренность visual hull
-остаётся `UNKNOWN`. Непосредственно измеренными XYZ-точками являются точки
-лазерной верхней поверхности; границы силуэтов добавляют касательные
-ограничения.
+Сегментатор не распознаёт класс товара. Он отделяет любой объект от статичной
+ленты по Lab/gradient difference, компенсирует экспозицию и подавляет тени.
+Лазер задаёт консервативную ROI и страхует тёмные товары проекцией измеренных
+вертикальных колонок. Рендер моделирует неоднородную ленту, разные материалы,
+освещение, тени, виньетирование, sensor noise и drift экспозиции.
 
 Формальный критерий круга:
 
@@ -73,6 +91,32 @@ Cylinder-specific completion и его пороги удалены из кода
 
 ## Результаты
 
+RGB-derived segmentation без STL-масок:
+
+- natural-поза без шума: `11/11` категорий;
+- пять поз: `45/55`, F-score поверхности@5 мм `0.315`;
+- ideal-mask baseline на тех же позах: `48/55`, F-score `0.465`.
+- mask IoU на natural-наборе: `0.861`, precision `0.944`, recall `0.908`;
+- сегментация пяти готовых RGB-кадров на CPU: примерно `0.21–0.28 с`.
+
+Таким образом, переход от идеальной маски к RGB сейчас теряет 3 из 55 решений,
+но уже сохраняет правильную категорию цилиндра и честно моделирует отдельную
+ошибку сегментации.
+
+Экспериментальный mask-free RGB-MVS оставлен только для исследований.
+
+Mask-free RGB-MVS на 11 STL в natural-позе сейчас даёт `10/11` категорий;
+ошибка остаётся на сложном цилиндре с продольными балками. При этом F-score
+поверхности@5 мм пока около `0.14`: хорошая категория ещё не означает точную
+полную поверхность. Это рабочий прототип, а не готовая промышленная замена
+active stereo или иного источника глубины.
+
+На пяти позах (`55` сценариев) mask-free результат — `38/55`, F-score@5 мм
+`0.122`; core mean/p95/max — `1.50/2.91/4.11 с`. Он пока уступает legacy
+strict (`48/55`, F-score `0.465`).
+
+Ниже сохранены цифры прежнего mask baseline для контроля регрессий.
+
 На текущих 11 STL, `seed=0`, без model completion:
 
 - `refinement=off`: 10/11 категорий;
@@ -83,13 +127,24 @@ Cylinder-specific completion и его пороги удалены из кода
 Набор использовался при разработке, поэтому 11/11 не является независимой
 оценкой обобщения.
 
+На пяти детерминированных позах каждого товара (`55` сценариев):
+
+- штатный `strict`: `48/55`, F-score@5 мм `0.465`;
+- экспериментальный `robust`: `46/55`, F-score@5 мм `0.434`.
+
+Поэтому robust consensus не включён по умолчанию. Оставшиеся ошибки связаны с
+неполнотой реконструкции круглых сечений цилиндра/моющего средства и одним
+завышенным OBB шлема в oblique-позе.
+
 Свежий CPU benchmark `auto` без GUI и ground truth:
 
-- среднее полное время симулятора: около 0.74 с;
-- максимальное время core от готовых readings: около 1.04 с;
-- stress-volume `450×320×320 мм`, около 1.97 млн вокселей: 0.95 с;
-- два превышения 1.5 с полного симулятора вызваны генерацией виртуальных
-  показаний из STL, которой нет в промышленном inference.
+- среднее полное время симулятора: `1.07 с`;
+- core от готовых readings: среднее `0.60 с`, p95 `1.67 с`, максимум `2.14 с`;
+- бюджет core `≤1.5 с` выполнен на `10/11` объектах;
+- превышение core даёт adaptive refinement цилиндра (`87` sparse-блоков).
+
+Synthetic camera/laser rendering из STL входит только в полное время тестбенча
+и отсутствует в промышленном inference.
 
 Полное уточнение `always` строит качественную поверхность, но SLA 1.5 с не
 имеет. Подробности и варианты железа: [docs/performance.md](docs/performance.md).
@@ -116,6 +171,11 @@ python -m scripts.benchmarks.camera_ab --refinement auto
 
 # Шумовые прогоны
 python -m scripts.benchmarks.noise
+
+# Один набор товаров в пяти поворотах/смещениях
+python -m scripts.benchmarks.poses \
+  --modes strict --refinement auto \
+  --csv out/pose_variant_a_final.csv
 ```
 
 Эталонная геометрия и перебор сечений:
@@ -144,6 +204,7 @@ simcv/
   pipeline.py                 coarse/auto/always orchestration
   reconstruct.py              evidence grid и coarse fusion
   reconstruction/adaptive.py  sparse fine surface
+  poses.py                    детерминированные yaw/roll/shift сценарии
   estimate.py                 OBB, сечения, laser arc, K
   geometry.py                 формальная геометрия K=r/R
   classify.py                 правила B/C/D
@@ -151,7 +212,7 @@ simcv/
   neural/                     отдельный camera-only трек
 scripts/
   analysis/                   ground truth и перебор ориентаций
-  benchmarks/                 категории, latency, качество, шум, camera A/B
+  benchmarks/                 категории, latency, качество, шум, camera/pose A/B
   neural/                     запуск, обучение и валидация нейро-трека
 tests/                        unit/integration tests
 docs/

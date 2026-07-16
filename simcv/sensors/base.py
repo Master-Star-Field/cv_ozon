@@ -1,9 +1,8 @@
 """Базовый интерфейс датчиков и типы показаний (Reading).
 
-Датчики намеренно НЕ зависят от 3D-движка визуализации (PyVista): показания
-считаются аналитически по мешу (проекция пинхол-модели и трассировка лучей).
-Это делает пайплайн оценки детерминированным, тестируемым и не завязанным на
-OpenGL, а также позволяет свободно менять набор датчиков.
+Laser и legacy silhouette sensors считаются аналитически. Виртуальная
+``RGBCamera`` использует off-screen renderer, но наружу также отдаёт только
+показание датчика и калибровку; mesh/z-buffer не доступны реконструктору.
 """
 from __future__ import annotations
 
@@ -47,6 +46,26 @@ class SilhouetteReading(Reading):
     cam_position: np.ndarray         # (3,) позиция камеры в мире
     size: tuple[int, int]            # (W, H) в пикселях
     name: str = "camera"
+    # Мягкая foreground probability. Если None, реконструктор строит её из
+    # бинарной маски и signed distance. Граница объекта соответствует p=0.5.
+    foreground_probability: np.ndarray | None = None
+    boundary_sigma_px: float = 1.0   # неопределённость сегментации, px
+    # Диагностика реального RGB->mask адаптера; fusion эти кадры не читает.
+    source_rgb: np.ndarray | None = None
+    background_rgb: np.ndarray | None = None
+
+
+@dataclass
+class RGBReading(Reading):
+    """Калиброванное RGB-изображение без foreground mask и depth."""
+
+    kind = "rgb"
+    rgb: np.ndarray                  # (H, W, 3) uint8
+    K: np.ndarray                    # (3, 3) intrinsics
+    Rt: np.ndarray                   # (3, 4) world->camera
+    cam_position: np.ndarray         # (3,) мировые координаты, мм
+    size: tuple[int, int]            # (W, H)
+    name: str = "rgb_camera"
 
 
 @dataclass
@@ -58,6 +77,7 @@ class HeightmapReading(Reading):
     x_coords: np.ndarray             # (nx,) мировые X центров ячеек, мм
     y_coords: np.ndarray             # (ny,) мировые Y центров ячеек, мм
     name: str = "laser"
+    uncertainty_mm: float = 0.15     # стандартная неопределённость высоты
 
 
 class Sensor(ABC):
@@ -86,6 +106,24 @@ def build_default_rig(cameras_cfg, laser_cfg, noise_cfg,
 
     rig: list[Sensor] = [
         DepthCamera(cfg, noise_cfg, carve_width=carve_width)
+        for cfg in cameras_cfg
+    ]
+    grid_step = (laser_grid_step if laser_grid_step is not None
+                 else getattr(laser_cfg, "grid_step", (0.5, 0.5)))
+    rig.append(LaserProfiler(laser_cfg, noise_cfg, grid_step=grid_step))
+    return rig
+
+
+def build_rgb_rig(cameras_cfg, laser_cfg, noise_cfg,
+                  image_width: int = 384,
+                  laser_grid_step: float | tuple[float, float] | None = None
+                  ) -> list[Sensor]:
+    """Текущие камеры как RGB sensors плюс тот же laser profiler."""
+    from .laser import LaserProfiler
+    from .rgb import RGBCamera
+
+    rig: list[Sensor] = [
+        RGBCamera(cfg, noise_cfg=noise_cfg, image_width=image_width)
         for cfg in cameras_cfg
     ]
     grid_step = (laser_grid_step if laser_grid_step is not None

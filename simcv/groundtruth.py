@@ -240,11 +240,12 @@ def analyze_mesh(
         if run >= min_run:
             is_round = True
 
-    # Категория: габариты (по AABB) имеют приоритет; форма — по устойчивому признаку.
+    # Категория: intrinsic OBB-габариты имеют приоритет. Мировой AABB зависит
+    # от позы товара и остаётся только диагностикой измеренной проекции.
     # max_K передаётся в classify только когда роундность подтверждена персистентностью,
     # иначе формальный флаг круга гасится (одиночный срез не считается телом вращения).
     effective_K = max_K if is_round else min(max_K, geometry.K_THRESHOLD)
-    decision = classify.classify(aabb, effective_K)
+    decision = classify.classify(extents, effective_K)
 
     return GroundTruth(
         aabb_dims=aabb,

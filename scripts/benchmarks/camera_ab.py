@@ -33,7 +33,7 @@ def main() -> int:
             t0 = perf_counter()
             _, _, est, gt, _ = simulate_stl(
                 path, use_noise=args.noise, seed=args.seed, cameras=cameras,
-                refinement=args.refinement,
+                refinement=args.refinement, camera_input="masks",
             )
             elapsed = perf_counter() - t0
             ok = est.decision.category == gt.decision.category

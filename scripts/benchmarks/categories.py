@@ -23,6 +23,12 @@ def main(argv=None) -> int:
     parser.add_argument("--no-noise", action="store_true")
     parser.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
                         default="new")
+    parser.add_argument("--camera-fusion", choices=("strict", "robust"),
+                        default=config.RECON.camera_fusion_mode)
+    parser.add_argument(
+        "--camera-input", choices=("rgb-segmented", "masks", "rgb-mvs"),
+        default="rgb-segmented",
+    )
     args = parser.parse_args(argv)
     files = sorted(list(DATA.glob("*.stl")) + list(DATA.glob("*.STL")))
     print(f"{'Объект':18} {'GT dims':15} {'EST dims':15} "
@@ -37,6 +43,8 @@ def main(argv=None) -> int:
             seed=0,
             cameras=config.CAMERA_CONFIGS[args.camera_config],
             refinement=args.refinement,
+            camera_fusion=args.camera_fusion,
+            camera_input=args.camera_input,
         )
         g, e = gt.decision.dims_sorted, est.decision.dims_sorted
         dim_err.append(np.abs(np.array(g) - np.array(e)))

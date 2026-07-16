@@ -94,6 +94,25 @@ class DepthCamera(Sensor):
             if d > 0:
                 mask = cv2.dilate(mask, np.ones((d, d), np.uint8))
 
+        # Вероятностный foreground с p=0.5 на границе. Для синтетического
+        # сенсора он выводится из геометрического силуэта; реальный адаптер
+        # может передать сюда probability сегментатора/background subtraction.
+        sigma_px = max(
+            float(getattr(self.noise, "silhouette_soft_sigma_px", 1.0)), 1e-3
+        )
+        inside = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        outside = cv2.distanceTransform(
+            1 - mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+        )
+        signed = (inside - outside) / sigma_px
+        foreground_probability = np.empty_like(signed, dtype=np.float32)
+        positive = signed >= 0.0
+        foreground_probability[positive] = 1.0 / (
+            1.0 + np.exp(-signed[positive])
+        )
+        exp_signed = np.exp(signed[~positive])
+        foreground_probability[~positive] = exp_signed / (1.0 + exp_signed)
+
         return SilhouetteReading(
             mask=mask.astype(bool),
             P=self.P,
@@ -102,4 +121,6 @@ class DepthCamera(Sensor):
             cam_position=np.asarray(self.cfg.position, float),
             size=(self.W, self.H),
             name=self.name,
+            foreground_probability=foreground_probability,
+            boundary_sigma_px=sigma_px,
         )

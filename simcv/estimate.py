@@ -25,7 +25,6 @@ from .sensors.base import HeightmapReading
 MAX_SECTION_ASPECT = 1.35
 MIN_ROUND_SPAN_MM = 15.0
 MIN_LASER_ROUND_SPAN_MM = 20.0
-SURFACE_REFINE_K_MARGIN = 0.02
 MIN_SECTION_AREA_MM2 = 25.0
 
 ARC_MIN_SPAN_DEG = 120.0
@@ -291,10 +290,12 @@ def estimate(
     obb_points = surface_pts if surface_pts is not None and len(surface_pts) else pts
     obb = _obb_dims(obb_points)
 
-    # Короткое замыкание: если по габаритам уже C — форма не важна (приоритет
-    # габаритов), дорогой анализ сечений пропускаем.
-    if not do_roundness:
-        decision = classify.classify(aabb, 0.0)
+    # Категория должна быть инвариантна к позе на ленте, поэтому решение по
+    # размерам принимается по OBB. AABB height map остаётся точной проекционной
+    # диагностикой и используется только для предварительного budget gate.
+    obb_size_ok, _ = classify.size_fits(obb)
+    if not do_roundness or not obb_size_ok:
+        decision = classify.classify(obb, 0.0)
         return Estimate(aabb_dims=aabb, obb_dims=obb, max_K=0.0,
                         is_round=False, decision=decision, axis_runs=[])
 
@@ -335,10 +336,11 @@ def estimate(
             is_round = True
             max_K = max(max_K, hm_K)
 
-    # Sub-voxel поверхность signed-distance fusion обычно точнее бинарных
-    # воксельных срезов. Объединяем свидетельства, сохраняя персистентность.
-    # Дорогой mesh-анализ нужен только в пограничной отрицательной зоне.
-    if not is_round and max_K >= geometry.K_THRESHOLD - SURFACE_REFINE_K_MARGIN:
+    # Surface mesh режется в собственных OBB-осях и потому, в отличие от
+    # world-aligned occupancy/heightmap passes, инвариантен к yaw/roll товара.
+    # Проверяем любой отрицательный size-valid результат: gate по world-axis K
+    # терял повернутые диски и тела вращения ещё до OBB-анализа.
+    if not is_round:
         surf_round, surf_K, surf_spans = surface_mesh_roundness(
             recon, min_span_mm=min_span_mm,
             max_slices_per_axis=max_slices_per_axis,
@@ -349,7 +351,7 @@ def estimate(
             axis_runs = [max(a, b) for a, b in zip(axis_runs, surf_spans)]
 
     effective_K = max_K if is_round else min(max_K, geometry.K_THRESHOLD)
-    decision = classify.classify(aabb, effective_K)
+    decision = classify.classify(obb, effective_K)
     return Estimate(
         aabb_dims=aabb,
         obb_dims=obb,

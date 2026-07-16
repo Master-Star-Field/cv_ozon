@@ -19,6 +19,7 @@ from pathlib import Path
 from simcv import config, groundtruth
 from simcv.paths import OUT
 from simcv.pipeline import simulate_stl
+from simcv.poses import POSE_SUITE, pose_by_name
 
 
 def print_report(stl_path, est, gt):
@@ -36,6 +37,34 @@ def groundtruth_indent(text: str) -> str:
     return "\n".join("  " + ln for ln in text.splitlines())
 
 
+def save_segmentation_debug(readings, stem: str):
+    """Сохранить RGB/background/mask overlay для RGB segmenter path."""
+    import cv2
+    import numpy as np
+
+    folder = OUT / f"{stem}_segmentation"
+    folder.mkdir(parents=True, exist_ok=True)
+    for reading in readings:
+        if getattr(reading, "source_rgb", None) is None:
+            continue
+        rgb = reading.source_rgb
+        background = reading.background_rgb
+        overlay = rgb.astype(np.float32).copy()
+        red = np.array([235.0, 45.0, 45.0])
+        overlay[reading.mask] = 0.55 * overlay[reading.mask] + 0.45 * red
+        outputs = {
+            "rgb": rgb,
+            "background": background,
+            "mask": reading.mask.astype(np.uint8) * 255,
+            "overlay": np.clip(overlay, 0, 255).astype(np.uint8),
+        }
+        for suffix, image in outputs.items():
+            if image.ndim == 3:
+                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            cv2.imwrite(str(folder / f"{reading.name}_{suffix}.png"), image)
+    print(f"Сегментация сохранена: {folder}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Симуляция-тестбенч CV-оценки (Трек 3)")
     ap.add_argument("--stl", required=True, help="путь к STL")
@@ -45,6 +74,10 @@ def main(argv=None):
     ap.add_argument("--no-recon-window", action="store_true",
                     help="не открывать окно реконструкции")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--save-segmentation", action="store_true",
+        help="сохранить RGB, empty-belt, mask и overlay в out/",
+    )
     ap.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
                     default="new", help="расположение камер: old или new")
     ap.add_argument("--high-quality", action="store_true",
@@ -52,6 +85,21 @@ def main(argv=None):
     ap.add_argument(
         "--refinement", choices=("off", "auto", "always"), default="auto",
         help="surface refinement: off, auto у порога K, always для качества",
+    )
+    ap.add_argument(
+        "--camera-fusion", choices=("strict", "robust"),
+        default=config.RECON.camera_fusion_mode,
+        help="strict=min всех камер; robust=consensus с одним допустимым outlier",
+    )
+    ap.add_argument(
+        "--pose", choices=[pose.name for pose in POSE_SUITE], default="natural",
+        help="детерминированный поворот/сдвиг товара из pose benchmark",
+    )
+    ap.add_argument(
+        "--camera-input", choices=("masks", "rgb-segmented", "rgb-mvs"),
+        default="rgb-segmented",
+        help=("rgb-segmented: RGB→foreground без STL-mask; "
+              "masks: идеальный baseline; rgb-mvs: экспериментальный stereo"),
     )
     args = ap.parse_args(argv)
 
@@ -64,8 +112,13 @@ def main(argv=None):
         cameras=config.CAMERA_CONFIGS[args.camera_config],
         high_quality=args.high_quality,
         refinement=args.refinement,
+        camera_fusion=args.camera_fusion,
+        pose=pose_by_name(args.pose),
+        camera_input=args.camera_input,
     )
     print_report(stl_path, est, gt)
+    if args.save_segmentation:
+        save_segmentation_debug(readings, stl_path.stem)
 
     # Импорт визуализации откладываем, чтобы отчёт/пайплайн не требовал VTK-окна.
     import pyvista as pv
