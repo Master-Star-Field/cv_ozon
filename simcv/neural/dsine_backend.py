@@ -25,7 +25,7 @@ def _weights_path() -> str:
     local = DSINE_DIR / "checkpoints" / "dsine.pt"
     if local.exists():
         return str(local)
-    raise FileNotFoundError("нет весов DSINE (dsine.pt) — см. scripts/fetch_weights.py")
+    raise FileNotFoundError("нет весов DSINE (dsine.pt) — см. scripts/neural/")
 
 
 def _args() -> SimpleNamespace:

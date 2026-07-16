@@ -6,8 +6,8 @@
 печатает итоговую категорию B/C/D.
 
 Пример:
-    python analyze_stl.py "data/doc-1782987733/Stl/Цилиндр.stl"
-    python analyze_stl.py --all           # прогнать весь тестовый набор
+    python -m scripts.analysis.analyze_stl "data/Stl/Цилиндр.stl"
+    python -m scripts.analysis.analyze_stl --all
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 
 from simcv import groundtruth, meshio
+from simcv.paths import DATA as DATA_DIR
 
-DATA_DIR = Path(__file__).parent / "data" / "doc-1782987733" / "Stl"
 
 
 def analyze_one(path: Path, n_slices: int = 60) -> groundtruth.GroundTruth:

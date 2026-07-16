@@ -21,7 +21,7 @@ echo ">> Проверка импортов"
 "$VENV/bin/python" - <<'PY'
 import importlib
 for m in ["numpy", "scipy", "matplotlib", "trimesh", "shapely",
-          "rtree", "networkx", "pyvista", "cv2", "sklearn"]:
+          "rtree", "networkx", "pyvista", "cv2", "skimage"]:
     importlib.import_module(m)
     print("  ok:", m)
 print("Окружение готово.")

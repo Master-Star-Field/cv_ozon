@@ -5,8 +5,8 @@
 стандартный кэш HF (`$HF_HOME/hub`, по умолчанию ~/.cache/huggingface/hub),
 после чего этот каталог целиком копируется на офлайн-машину (см. низ файла).
 
-    python scripts/fetch_weights.py                # всё
-    python scripts/fetch_weights.py depth normals  # выборочно
+    python -m scripts.neural.fetch_weights                # всё
+    python -m scripts.neural.fetch_weights depth normals  # выборочно
 
 Методы и веса (только лёгкие; Marigold-normals ~1.8 ГБ ИСКЛЮЧЁН):
   depth   — depth-anything/Depth-Anything-V2-Small-hf   (transformers, ~100 МБ)
@@ -70,7 +70,7 @@ def main(argv=None):
     print("  git clone https://github.com/baegwangbin/DSINE && python DSINE/download.py")
     print("После переноса запускайте с NEURAL_ALLOW_DOWNLOAD=1 (или уже офлайн, "
           "т.к. веса будут в кэше):")
-    print("  python validate_neural.py --method tripo")
+    print("  python -m scripts.neural.validate --method tripo")
     return 0
 
 

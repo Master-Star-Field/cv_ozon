@@ -42,3 +42,19 @@ def test_min_enclosing_circle_of_circle():
     pts = g.regular_polygon(128, radius=2.5)
     _, R = g.min_enclosing_circle(pts)
     assert abs(R - 2.5) < 0.02, R
+
+
+def test_shared_center_is_strict_lower_bound():
+    poly = Polygon(g.squircle(r=1.0, power=4.0, n=400))
+    lower, _ = g.shared_center_lower_bound(poly)
+    exact = g.circularity_of_polygon(poly)
+    assert lower <= exact.K + 0.02
+
+
+def test_fast_certificates_avoid_raster():
+    circle = g.circularity_of_polygon(Polygon(g.regular_polygon(256)))
+    square = g.circularity_of_polygon(Polygon(g.regular_polygon(4)))
+    assert circle.method == "lower_certificate"
+    assert circle.lower_bound > g.K_THRESHOLD
+    assert square.method == "upper_certificate"
+    assert square.upper_bound <= g.K_THRESHOLD

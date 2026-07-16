@@ -33,9 +33,46 @@ def add_reconstruction(
     est: Estimate,
     gt: GroundTruth,
 ) -> None:
-    body = reconstruction_grid(recon)
-    if body.n_points:
-        p.add_mesh(body, color="#4fc3f7", show_edges=False, opacity=1.0)
+    if (recon.surface_points is not None and recon.surface_faces is not None
+            and len(recon.surface_faces)):
+        faces = np.hstack([
+            np.full((len(recon.surface_faces), 1), 3, dtype=np.int64),
+            recon.surface_faces,
+        ]).ravel()
+        body = pv.PolyData(recon.surface_points, faces)
+        if (recon.surface_confidence is not None
+                and len(recon.surface_confidence) == body.n_points):
+            body.point_data["confidence"] = recon.surface_confidence
+            p.add_mesh(
+                body, scalars="confidence", cmap="viridis", clim=(0.0, 1.0),
+                smooth_shading=True, show_edges=False, opacity=0.82,
+                scalar_bar_args={
+                    "title": "surface confidence", "vertical": True,
+                    "position_x": 0.86, "position_y": 0.20,
+                    "width": 0.08, "height": 0.60,
+                    "color": "white", "title_font_size": 10,
+                    "label_font_size": 9,
+                },
+            )
+        else:
+            p.add_mesh(body, color="#4fc3f7", smooth_shading=True,
+                       show_edges=False, opacity=1.0)
+    else:
+        body = reconstruction_grid(recon)
+        if body.n_points:
+            p.add_mesh(body, color="#4fc3f7", show_edges=False, opacity=1.0)
+
+    if recon.measured_points is not None and len(recon.measured_points):
+        measured = recon.measured_points
+        # Нативная height map может содержать >1 млн точек; для GUI достаточно
+        # равномерного отображения не более 120k, сами данные не сокращаются.
+        if len(measured) > 120_000:
+            stride = int(np.ceil(len(measured) / 120_000))
+            measured = measured[::stride]
+        p.add_points(
+            measured, color="#ff7043", point_size=2.5,
+            render_points_as_spheres=False, label="laser measured points",
+        )
 
     # оценённый AABB (по облаку реконструкции)
     if len(recon.points):

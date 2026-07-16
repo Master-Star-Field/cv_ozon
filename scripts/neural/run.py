@@ -12,8 +12,7 @@ STL — тот же формат, что и `run_simulation.py`.
   pointcloud — классификатор облака точек (DGCNN) поверх depth-облака
 
 Примеры:
-    python run_neural.py --method depth --stl "data/doc-1782987733/Stl/Тарелка.stl"
-    python run_neural.py --method depth --stl ".../Цилиндр.stl" --device cpu
+    python -m scripts.neural.run --method depth --stl "data/Stl/Тарелка.stl"
 """
 from __future__ import annotations
 
@@ -22,8 +21,9 @@ import time
 from pathlib import Path
 
 from simcv import groundtruth, meshio
+from simcv.paths import OUT as ROOT_OUT
 
-OUT = Path(__file__).parent / "out" / "neural"
+OUT = ROOT_OUT / "neural"
 
 
 def save_artifacts(method: str, stem: str, mesh, est, gt) -> list[Path]:

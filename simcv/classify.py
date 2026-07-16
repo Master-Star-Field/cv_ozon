@@ -10,13 +10,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .geometry import K_THRESHOLD
+
 # Пороги габаритов, мм (отсортированы по убыванию).
 DIM_MIN = np.array([10.0, 10.0, 10.0])
 DIM_MAX = np.array([450.0, 320.0, 320.0])
-
-# Порог критерия «круг в сечении».
-K_THRESHOLD = 0.8
-
 
 @dataclass
 class Decision:

@@ -6,7 +6,7 @@
 (центры занятых вокселей солидного объёма), что и при обучении → нет
 train/test-рассинхрона. Габариты — из hull; round/not решает сеть.
 
-Обучение: `python train_pointcloud.py`. Веса → simcv/neural/weights/pointnet.pt.
+Обучение: `python -m scripts.neural.train_pointcloud`.
 """
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ def _load_net(device):
         return _NET["model"]
     if not WEIGHTS.exists():
         raise FileNotFoundError(
-            f"нет весов {WEIGHTS} — обучите: python train_pointcloud.py")
+            f"нет весов {WEIGHTS} — запустите scripts.neural.train_pointcloud")
     model = build_model()
     model.load_state_dict(torch.load(WEIGHTS, map_location=device))
     model.to(device).eval()

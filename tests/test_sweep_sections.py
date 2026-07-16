@@ -6,7 +6,7 @@
 import numpy as np
 import trimesh
 
-import sweep_sections as sw
+from scripts.analysis import sweep_sections as sw
 
 
 def _analyze(mesh, **kw):

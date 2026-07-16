@@ -15,9 +15,8 @@
 окружностями), 3D-контекст с секущей плоскостью и JSON с параметрами.
 
 Примеры:
-    python sweep_sections.py "data/doc-1782987733/Stl/Цилиндр.stl"
-    python sweep_sections.py --all
-    python sweep_sections.py ".../Короб 300х200х200.stl" --step 10 --no-save
+    python -m scripts.analysis.sweep_sections "data/Stl/Цилиндр.stl"
+    python -m scripts.analysis.sweep_sections --all
 """
 from __future__ import annotations
 
@@ -34,9 +33,7 @@ from shapely.geometry import MultiPolygon
 from simcv import classify, geometry, meshio
 from simcv.geometry import SectionCircularity
 from simcv.groundtruth import _longest_run, _obb
-
-DATA_DIR = Path(__file__).parent / "data" / "doc-1782987733" / "Stl"
-OUT = Path(__file__).parent / "out"
+from simcv.paths import DATA as DATA_DIR, OUT
 
 
 def direction(theta: float, phi: float) -> np.ndarray:

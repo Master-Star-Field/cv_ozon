@@ -71,7 +71,10 @@ class Sensor(ABC):
         raise NotImplementedError
 
 
-def build_default_rig(cameras_cfg, laser_cfg, noise_cfg) -> list[Sensor]:
+def build_default_rig(cameras_cfg, laser_cfg, noise_cfg,
+                      carve_width: int = 1224,
+                      laser_grid_step: float | tuple[float, float] | None = None
+                      ) -> list[Sensor]:
     """Собирает стандартный набор датчиков из конфигурации.
 
     Возвращает список Sensor. Чтобы поменять состав (например, добавить/убрать
@@ -81,7 +84,11 @@ def build_default_rig(cameras_cfg, laser_cfg, noise_cfg) -> list[Sensor]:
     from .camera import DepthCamera
     from .laser import LaserProfiler
 
-    rig: list[Sensor] = [DepthCamera(cfg, noise_cfg) for cfg in cameras_cfg]
-    grid_step = getattr(laser_cfg, "grid_step", 2.0)
+    rig: list[Sensor] = [
+        DepthCamera(cfg, noise_cfg, carve_width=carve_width)
+        for cfg in cameras_cfg
+    ]
+    grid_step = (laser_grid_step if laser_grid_step is not None
+                 else getattr(laser_cfg, "grid_step", (0.5, 0.5)))
     rig.append(LaserProfiler(laser_cfg, noise_cfg, grid_step=grid_step))
     return rig

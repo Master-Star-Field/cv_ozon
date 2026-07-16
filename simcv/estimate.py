@@ -11,10 +11,26 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 import trimesh
+from shapely.geometry import MultiPolygon
 
 from . import classify, geometry
 from .reconstruct import Reconstruction
 from .sensors.base import HeightmapReading
+
+
+# Политика устойчивости сенсорной оценки. Формальный порог K находится только
+# в geometry.K_THRESHOLD; эти величины — инженерные фильтры шума/артефактов.
+# Они собраны в одном месте, чтобы их можно было валидировать и подбирать на
+# отдельной train/validation выборке, а не искать magic numbers по функциям.
+MAX_SECTION_ASPECT = 1.35
+MIN_ROUND_SPAN_MM = 15.0
+MIN_LASER_ROUND_SPAN_MM = 20.0
+SURFACE_REFINE_K_MARGIN = 0.02
+MIN_SECTION_AREA_MM2 = 25.0
+
+ARC_MIN_SPAN_DEG = 120.0
+ARC_MAX_RMS_RATIO = 0.06
+ARC_FULL_TOL = 0.35
 
 
 @dataclass
@@ -112,8 +128,9 @@ def _fit_circle_kasa(x: np.ndarray, y: np.ndarray):
     return cx, cy, R, rms
 
 
-def _arc_is_round(t: np.ndarray, h: np.ndarray, span_deg: float = 120.0,
-                  full_tol: float = 0.35):
+def _arc_is_round(t: np.ndarray, h: np.ndarray,
+                  span_deg: float = ARC_MIN_SPAN_DEG,
+                  full_tol: float = ARC_FULL_TOL):
     """Проверяет, что поперечный профиль (t, h) — ПОЛНОЕ круглое сечение.
 
     Мало подогнать дугу окружности (у короба с округлой крышкой она тоже
@@ -135,7 +152,7 @@ def _arc_is_round(t: np.ndarray, h: np.ndarray, span_deg: float = 120.0,
     hmax = float(h.max())
     quality = max(0.0, 1.0 - rms / R)
 
-    cond_fit = (rms / R < 0.06) and (span >= span_deg)
+    cond_fit = (rms / R < ARC_MAX_RMS_RATIO) and (span >= span_deg)
     cond_full = (
         abs(2 * R - tspan) / R < full_tol      # ширина ≈ диаметр
         and abs(2 * R - hmax) / R < full_tol   # высота ≈ диаметр
@@ -145,7 +162,9 @@ def _arc_is_round(t: np.ndarray, h: np.ndarray, span_deg: float = 120.0,
     return is_round, float(quality)
 
 
-def heightmap_roundness(hm: HeightmapReading, min_span_mm: float = 20.0):
+def heightmap_roundness(
+    hm: HeightmapReading, min_span_mm: float = MIN_LASER_ROUND_SPAN_MM,
+):
     """Детект тела вращения по дугам поперечных профилей карты высот.
 
     Ловит лежащие цилиндры/бутылки, чьё круглое сечение visual hull из
@@ -179,11 +198,83 @@ def heightmap_roundness(hm: HeightmapReading, min_span_mm: float = 20.0):
     return best_round, best_K
 
 
+def surface_mesh_roundness(recon: Reconstruction,
+                           min_span_mm: float = MIN_ROUND_SPAN_MM,
+                           max_slices_per_axis: int = 40):
+    """K по sub-voxel поверхности в системе главных осей OBB.
+
+    Воксельная сетка привязана к мировым XYZ, но объект может лежать под
+    произвольным углом. Сечения по мировым осям тогда становятся косыми и
+    искусственно уменьшают K/длину устойчивой полосы. Поэтому уточняющий
+    surface-анализ использует тот же принцип OBB-осей, что и ground truth.
+    """
+    if (recon.surface_points is None or recon.surface_faces is None
+            or not len(recon.surface_faces)):
+        return False, 0.0, []
+    mesh = trimesh.Trimesh(vertices=recon.surface_points,
+                           faces=recon.surface_faces, process=False)
+    try:
+        obb = mesh.bounding_box_oriented
+        transform = np.asarray(obb.primitive.transform, dtype=float)
+        center = transform[:3, 3]
+        axes = transform[:3, :3]
+        extents = np.asarray(obb.primitive.extents, dtype=float)
+    except Exception:
+        lo, hi = mesh.bounds
+        center = 0.5 * (lo + hi)
+        axes = np.eye(3)
+        extents = hi - lo
+    best_K = 0.0
+    is_round = False
+    spans = [0, 0, 0]
+    # Для тела вращения круглое сечение обычно перпендикулярно длинной оси.
+    # Такой порядок даёт ранний выход на цилиндрах/бутылках и не меняет
+    # семантику — при неуспехе всё равно проверяются все три оси.
+    axis_order = np.argsort(extents)[::-1]
+    for axis in axis_order:
+        axis = int(axis)
+        extent = extents[axis]
+        if extent <= 0:
+            continue
+        n_slices = min(max_slices_per_axis, max(3, int(extent / recon.voxel)))
+        margin = min(2.0 * recon.voxel, 0.05 * extent)
+        heights = np.linspace(-0.5 * extent + margin,
+                              0.5 * extent - margin, n_slices)
+        normal = axes[:, axis]
+        try:
+            sections = mesh.section_multiplane(center, normal, heights)
+        except Exception:
+            sections = [None] * len(heights)
+        Ks = np.zeros(len(heights))
+        for i, sec in enumerate(sections):
+            if sec is None:
+                continue
+            polys = getattr(sec, "polygons_full", None)
+            if not polys:
+                continue
+            geom = polys[0] if len(polys) == 1 else MultiPolygon(list(polys))
+            circ = geometry.section_max_circularity(
+                geom, min_area=MIN_SECTION_AREA_MM2
+            )
+            if circ is not None:
+                Ks[i] = circ.K
+                best_K = max(best_K, circ.K)
+        step = abs(heights[1] - heights[0]) if len(heights) > 1 else 0.0
+        run = _longest_run(Ks > geometry.K_THRESHOLD)
+        span = run * step
+        spans[axis] = int(round(span))
+        if span >= min_span_mm:
+            is_round = True
+            # Для классификации достаточно одного устойчивого круглого участка.
+            return True, float(best_K), spans
+    return is_round, float(best_K), spans
+
+
 def estimate(
     recon: Reconstruction,
     heightmap: HeightmapReading | None = None,
     do_roundness: bool = True,
-    min_area: float = 25.0,
+    min_area: float = MIN_SECTION_AREA_MM2,
     max_slices_per_axis: int = 40,
 ) -> Estimate:
     occ = recon.occ
@@ -196,7 +287,9 @@ def estimate(
         aabb = dims_from_heightmap(heightmap)
     else:
         aabb = pts.max(0) - pts.min(0) if len(pts) else np.zeros(3)
-    obb = _obb_dims(pts)
+    surface_pts = recon.surface_points
+    obb_points = surface_pts if surface_pts is not None and len(surface_pts) else pts
+    obb = _obb_dims(obb_points)
 
     # Короткое замыкание: если по габаритам уже C — форма не важна (приоритет
     # габаритов), дорогой анализ сечений пропускаем.
@@ -209,7 +302,7 @@ def estimate(
     # Это корректная метрика (в отличие от подгонки только верхней дуги, которая
     # ложно срабатывает на коробах с округлой крышкой). Персистентность считаем
     # в миллиметрах: круглые срезы должны идти полосой >= min_span_mm вдоль оси.
-    min_span_mm = 15.0
+    min_span_mm = MIN_ROUND_SPAN_MM
     max_K = 0.0
     is_round = False
     axis_runs: list[int] = []
@@ -221,7 +314,7 @@ def estimate(
         for j, i in enumerate(idxs):
             sl = np.take(occ, i, axis=axis)
             poly, aspect = _slice_polygon(sl, voxel)
-            if poly is None or aspect > 1.35:  # вытянутые срезы заведомо K<0.8
+            if poly is None or aspect > MAX_SECTION_ASPECT:
                 continue
             circ = geometry.section_max_circularity(poly, min_area=min_area)
             if circ is not None:
@@ -241,6 +334,19 @@ def estimate(
         if hm_round:
             is_round = True
             max_K = max(max_K, hm_K)
+
+    # Sub-voxel поверхность signed-distance fusion обычно точнее бинарных
+    # воксельных срезов. Объединяем свидетельства, сохраняя персистентность.
+    # Дорогой mesh-анализ нужен только в пограничной отрицательной зоне.
+    if not is_round and max_K >= geometry.K_THRESHOLD - SURFACE_REFINE_K_MARGIN:
+        surf_round, surf_K, surf_spans = surface_mesh_roundness(
+            recon, min_span_mm=min_span_mm,
+            max_slices_per_axis=max_slices_per_axis,
+        )
+        if surf_round:
+            is_round = True
+            max_K = max(max_K, surf_K)
+            axis_runs = [max(a, b) for a, b in zip(axis_runs, surf_spans)]
 
     effective_K = max_K if is_round else min(max_K, geometry.K_THRESHOLD)
     decision = classify.classify(aabb, effective_K)

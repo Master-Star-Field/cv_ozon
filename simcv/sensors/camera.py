@@ -40,7 +40,7 @@ def look_at_extrinsics(
 
 
 class DepthCamera(Sensor):
-    def __init__(self, cfg, noise_cfg=None, carve_width: int = 360):
+    def __init__(self, cfg, noise_cfg=None, carve_width: int = 1224):
         self.cfg = cfg
         self.name = cfg.name
         self.noise = noise_cfg
@@ -73,17 +73,20 @@ class DepthCamera(Sensor):
         mask = np.zeros((self.H, self.W), dtype=np.uint8)
 
         faces = mesh.faces
-        # треугольник рисуем, если все вершины перед камерой И грань обращена к
-        # камере (силуэт = объединение видимых граней; отсев задних вдвое быстрее)
+        # Бинарная проекция непрозрачной поверхности — объединение проекций ВСЕХ
+        # треугольников перед камерой. Back-face culling здесь некорректен:
+        # полноценного z-buffer нет, а нормали импортированных STL могут иметь
+        # разную ориентацию. Из-за этого прежний код создавал сотни ложных дыр
+        # в силуэтах коробов/бутылок и затем вырезал их из visual hull.
         in_front = zc > 1e-6
-        centroids = mesh.vertices[faces].mean(axis=1)
-        to_cam = np.asarray(self.cfg.position, float) - centroids
-        facing = np.einsum("ij,ij->i", mesh.face_normals, to_cam) > 0
-        good = in_front[faces].all(axis=1) & facing
+        good = in_front[faces].all(axis=1)
         tris = uv[faces[good]]  # (M,3,2)
         if len(tris):
-            polys = [t.astype(np.int32) for t in np.round(tris)]
-            cv2.fillPoly(mask, polys, color=1)
+            # Один fillPoly со множеством перекрывающихся треугольников может
+            # использовать even-odd семантику сложного контура и создавать
+            # ложные дырки. Каждый треугольник явно объединяем с маской.
+            for tri in np.round(tris).astype(np.int32):
+                cv2.fillConvexPoly(mask, tri, color=1)
 
         # эмуляция огрубления сегментации
         if self.noise is not None and getattr(self.noise, "enable", False):

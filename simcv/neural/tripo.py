@@ -5,7 +5,7 @@
 прогоняем ШТАТНЫЙ `groundtruth.analyze_mesh` на реконструкции → Estimate.
 
 Веса TripoSR (`stabilityai/TripoSR`) и пакет `tsr` нужны для реального инференса
-(см. scripts/fetch_weights.py). Без них метод корректно откатывается к
+(см. scripts/neural/fetch_weights.py). Без них метод корректно откатывается к
 силуэтному каркасу (камера-only) с явной пометкой.
 """
 from __future__ import annotations

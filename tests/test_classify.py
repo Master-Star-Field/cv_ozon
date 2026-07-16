@@ -12,7 +12,7 @@ import pytest
 
 from simcv import classify, groundtruth, meshio
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "doc-1782987733" / "Stl"
+DATA = Path(__file__).resolve().parents[1] / "data" / "Stl"
 
 
 def test_size_fits_sorted_comparison():

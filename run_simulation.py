@@ -7,7 +7,7 @@
   2) 3-D реконструкция объекта из датчиков + таблица оценка/эталон.
 
 Примеры:
-    python run_simulation.py --stl "data/doc-1782987733/Stl/Цилиндр.stl"
+    python run_simulation.py --stl "data/Stl/Цилиндр.stl"
     python run_simulation.py --stl ".../Тарелка.stl" --offscreen
     python run_simulation.py --stl ".../Мешок.stl" --no-noise
 """
@@ -16,45 +16,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import numpy as np
-
-import config
-from simcv import estimate as est_mod
-from simcv import groundtruth, meshio, reconstruct
-from simcv.sensors.base import WorldState, build_default_rig
-
-OUT = Path(__file__).parent / "out"
-
-
-def run_pipeline(stl_path: Path, use_noise=True, seed=0):
-    """Полный сенсорный проход + эталон. Возвращает (recon, est, gt, readings)."""
-    np.random.seed(seed)
-    config.NOISE.enable = use_noise
-
-    mesh = meshio.rest_on_conveyor(meshio.load_mesh(stl_path))
-    # На сенсорном пути используем упрощённый меш (допуск ~1 см) — кратно быстрее.
-    sensor_mesh = mesh
-    if config.RECON.decimate_faces:
-        sensor_mesh = meshio.decimate_mesh(mesh, config.RECON.decimate_faces)
-    rig = build_default_rig(config.CAMERAS, config.LASER, config.NOISE)
-    world = WorldState(mesh=sensor_mesh, t=0.0, speed=config.CONVEYOR_SPEED)
-    readings = [s.capture(world) for s in rig]
-    hm = next(r for r in readings if r.kind == "heightmap")
-
-    # Габариты — быстро из карты высот; форма (мелкий воксель) нужна только если
-    # объект проходит по габаритам (иначе категория уже C по приоритету).
-    aabb = est_mod.dims_from_heightmap(hm)
-    from simcv import classify
-    size_ok, _ = classify.size_fits(aabb)
-    voxel = config.RECON.voxel_mm if size_ok else config.RECON.voxel_coarse_mm
-
-    recon = reconstruct.visual_hull(
-        readings, voxel=voxel, margin=config.RECON.margin_mm
-    )
-    est = est_mod.estimate(recon, heightmap=hm, do_roundness=size_ok,
-                           max_slices_per_axis=config.RECON.max_slices_per_axis)
-    gt = groundtruth.analyze_mesh(meshio.load_mesh(stl_path))
-    return mesh, recon, est, gt, readings
+from simcv import config, groundtruth
+from simcv.paths import OUT
+from simcv.pipeline import simulate_stl
 
 
 def print_report(stl_path, est, gt):
@@ -81,14 +45,25 @@ def main(argv=None):
     ap.add_argument("--no-recon-window", action="store_true",
                     help="не открывать окно реконструкции")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
+                    default="new", help="расположение камер: old или new")
+    ap.add_argument("--high-quality", action="store_true",
+                    help="HQ: laser 0.5×0.2 мм, voxel 1.5 мм, камеры 2448 px")
+    ap.add_argument(
+        "--refinement", choices=("off", "auto", "always"), default="auto",
+        help="surface refinement: off, auto у порога K, always для качества",
+    )
     args = ap.parse_args(argv)
 
     stl_path = Path(args.stl)
     if not stl_path.exists():
         ap.error(f"нет файла: {stl_path}")
 
-    mesh, recon, est, gt, readings = run_pipeline(
-        stl_path, use_noise=not args.no_noise, seed=args.seed
+    mesh, recon, est, gt, readings = simulate_stl(
+        stl_path, use_noise=not args.no_noise, seed=args.seed,
+        cameras=config.CAMERA_CONFIGS[args.camera_config],
+        high_quality=args.high_quality,
+        refinement=args.refinement,
     )
     print_report(stl_path, est, gt)
 
@@ -103,7 +78,9 @@ def main(argv=None):
         gif = OUT / f"{stl_path.stem}_scene.gif"
         sp = pv.Plotter(off_screen=True, window_size=(1000, 700),
                         title="Конвейер")
-        sc = scene_mod.SimulationScene(sp, mesh, gt, est)
+        sc = scene_mod.SimulationScene(
+            sp, mesh, gt, est, cameras=config.CAMERA_CONFIGS[args.camera_config]
+        )
         scene_mod.animate(sc, off_screen=True, gif_path=str(gif), n_frames=60)
         # реконструкция с нескольких ракурсов
         views = viz.save_reconstruction_views(
@@ -121,7 +98,11 @@ def main(argv=None):
         rp.show(interactive_update=True, auto_close=False)
 
     sp = pv.Plotter(window_size=(1100, 750), title="Конвейер — участок распознавания")
-    sc = scene_mod.SimulationScene(sp, mesh, gt, est)
+    sc = scene_mod.SimulationScene(
+        sp, mesh, gt, est, cameras=config.CAMERA_CONFIGS[args.camera_config]
+    )
+    print("\nЗапускаю анимацию конвейера (~3 с). После проезда закройте окна PyVista, "
+          "чтобы завершить программу.", flush=True)
     scene_mod.animate(sc, off_screen=False)
     sp.show()  # финальный блокирующий показ среды
     return 0

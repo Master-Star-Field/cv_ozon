@@ -4,7 +4,7 @@
 Полностью офлайн: синтетические тела (trimesh), метки — эталонным analyze_mesh
 (self-labeling). Веса сохраняются в simcv/neural/weights/pointnet.pt.
 
-    python train_pointcloud.py --epochs 40 --device cuda
+    python -m scripts.neural.train_pointcloud --epochs 40 --device cuda
 """
 from __future__ import annotations
 

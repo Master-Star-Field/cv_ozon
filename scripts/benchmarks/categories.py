@@ -6,17 +6,24 @@
 """
 from __future__ import annotations
 
-from pathlib import Path
-
+import argparse
 import numpy as np
 
-import config
-from run_simulation import run_pipeline
+from simcv import config
+from simcv.paths import DATA
+from simcv.pipeline import simulate_stl
 
-DATA = Path(__file__).parent / "data" / "doc-1782987733" / "Stl"
 
-
-def main() -> int:
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Проверить категории sensor pipeline на всех STL"
+    )
+    parser.add_argument("--refinement", choices=("off", "auto", "always"),
+                        default="auto")
+    parser.add_argument("--no-noise", action="store_true")
+    parser.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
+                        default="new")
+    args = parser.parse_args(argv)
     files = sorted(list(DATA.glob("*.stl")) + list(DATA.glob("*.STL")))
     print(f"{'Объект':18} {'GT dims':15} {'EST dims':15} "
           f"{'GTk':>5} {'ESTk':>5} {'GT':>3} {'EST':>3}  ")
@@ -24,7 +31,13 @@ def main() -> int:
     ok = 0
     dim_err = []
     for f in files:
-        _, recon, est, gt, _ = run_pipeline(f, use_noise=True, seed=0)
+        _, recon, est, gt, _ = simulate_stl(
+            f,
+            use_noise=not args.no_noise,
+            seed=0,
+            cameras=config.CAMERA_CONFIGS[args.camera_config],
+            refinement=args.refinement,
+        )
         g, e = gt.decision.dims_sorted, est.decision.dims_sorted
         dim_err.append(np.abs(np.array(g) - np.array(e)))
         same = est.decision.category == gt.decision.category

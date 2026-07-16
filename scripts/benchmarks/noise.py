@@ -13,16 +13,13 @@
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 
-import config
+from simcv import config
 from simcv import estimate as est_mod
-from simcv import groundtruth, meshio, reconstruct
+from simcv import meshio, reconstruct
+from simcv.paths import DATA
 from simcv.sensors.base import WorldState, build_default_rig
-
-DATA = Path(__file__).parent / "data" / "doc-1782987733" / "Stl"
 
 OBJECTS = ["Ручка", "Короб 400х400х300", "Мешок", "Цилиндр"]
 LASER_STD_LEVELS = [0.0, 0.5, 1.5, 3.0]   # мм

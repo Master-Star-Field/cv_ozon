@@ -14,7 +14,15 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
+from .reconstruction import adaptive_marching_cubes, sample_sensor_field
 from .sensors.base import HeightmapReading, Reading, SilhouetteReading
+
+
+# Семантика evidence grid. Камера внутри силуэта не измеряет глубину, поэтому
+# внутренность visual hull является UNKNOWN, а не непосредственно OCCUPIED.
+FREE = np.uint8(0)
+UNKNOWN = np.uint8(1)
+OCCUPIED = np.uint8(2)
 
 
 @dataclass
@@ -23,6 +31,22 @@ class Reconstruction:
     voxel: float                # размер вокселя, мм
     occ: np.ndarray             # (nx, ny, nz) bool заполненность
     points: np.ndarray          # (M, 3) центры занятых вокселей (мир)
+    surface_points: np.ndarray | None = None   # (S,3) вершины Marching Cubes
+    surface_normals: np.ndarray | None = None  # (S,3) нормали поверхности
+    surface_faces: np.ndarray | None = None    # (F,3) треугольники поверхности
+    surface_confidence: np.ndarray | None = None  # (S,) уверенность [0,1]
+    surface_source: np.ndarray | None = None      # 0 envelope, 1 camera, 2 laser, 3 both
+    measured_points: np.ndarray | None = None     # прямые XYZ-точки лазера
+    field: np.ndarray | None = None             # signed fusion field
+    log_odds: np.ndarray | None = None          # silhouette occupancy evidence
+    camera_support: np.ndarray | None = None    # число камер, не противоречащих voxel
+    camera_boundary_support: np.ndarray | None = None  # близость к границе силуэта
+    free_evidence: np.ndarray | None = None     # число камер, доказавших free
+    laser_support: np.ndarray | None = None     # voxel в узкой полосе laser surface
+    state: np.ndarray | None = None             # FREE / UNKNOWN / OCCUPIED
+    adaptive_step: float | None = None           # fine surface step, мм
+    adaptive_blocks: int = 0                     # число уточнённых sparse-блоков
+    refinement_status: str = "not_requested"    # applied / skipped_* / failed
 
     @property
     def dims(self) -> np.ndarray:
@@ -37,8 +61,57 @@ def _split(readings: list[Reading]):
     return sils, hms
 
 
+def _signed_silhouettes(
+    silhouettes: list[SilhouetteReading],
+) -> list[tuple[SilhouetteReading, np.ndarray]]:
+    """Преобразовать бинарные маски камер в signed distance fields."""
+    import cv2
+
+    result = []
+    for reading in silhouettes:
+        mask = reading.mask.astype(np.uint8)
+        inside = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        outside = cv2.distanceTransform(
+            1 - mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+        )
+        result.append((reading, inside - outside))
+    return result
+
+
+def _update_surface_metadata(recon: Reconstruction) -> None:
+    """Привязать вершины поверхности к evidence грубой сетки."""
+    points = recon.surface_points
+    if points is None or not len(points) or recon.field is None:
+        recon.surface_confidence = np.zeros(0, dtype=float)
+        recon.surface_source = np.zeros(0, dtype=np.uint8)
+        return
+    local = (points - recon.origin - recon.voxel * 0.5) / recon.voxel
+    indices = np.clip(
+        np.round(local).astype(int), 0, np.asarray(recon.field.shape) - 1
+    )
+    boundary_hits = recon.camera_boundary_support[
+        indices[:, 0], indices[:, 1], indices[:, 2]
+    ]
+    laser_hits = recon.laser_support[
+        indices[:, 0], indices[:, 1], indices[:, 2]
+    ].astype(float)
+    camera_confidence = np.clip(boundary_hits.astype(float) / 2.0, 0.0, 1.0)
+    recon.surface_confidence = np.clip(
+        0.65 * camera_confidence + 0.35 * laser_hits, 0.0, 1.0
+    )
+    recon.surface_source = (
+        (boundary_hits > 0).astype(np.uint8)
+        + 2 * (laser_hits > 0).astype(np.uint8)
+    )
+
+
 def visual_hull(
-    readings: list[Reading], voxel: float = 2.0, margin: float = 10.0
+    readings: list[Reading], voxel: float = 2.0, margin: float = 10.0,
+    taubin_iterations: int = 25, taubin_pass_band: float = 0.10,
+    silhouette_tolerance_px: float = 0.75,
+    adaptive_step: float | None = None,
+    adaptive_block_cells: int = 8,
+    adaptive_max_blocks: int = 2500,
 ) -> Reconstruction:
     sils, hms = _split(readings)
     if not hms:
@@ -71,12 +144,24 @@ def visual_hull(
     footprint = ~np.isnan(Htop)                            # (ny, nx)
     Htop_f = np.where(footprint, Htop, -np.inf)
 
+    # Единственные непосредственно измеренные XYZ-точки текущего набора
+    # датчиков — верхняя поверхность лазера. Силуэты задают луч/касательную,
+    # но не depth, поэтому в measured_points они не добавляются.
+    MY, MX = np.meshgrid(ys, xs, indexing="ij")
+    measured_points = np.column_stack((MX[valid], MY[valid], H[valid]))
+
     # extrusion под верхней поверхностью: occ[x,y,z] = z <= Htop(x,y)
     occ = np.zeros((nx, ny, nz), dtype=bool)
     Z3 = gz[None, None, :]
     top = Htop_f.T[:, :, None]                             # (nx, ny, 1)
     fp = footprint.T[:, :, None]                           # (nx, ny, 1)
     occ = fp & (Z3 <= top + voxel)
+
+    # Signed-distance поля силуэтов: положительно внутри, отрицательно снаружи.
+    # В отличие от бинарного carving они сохраняют расстояние до границы и
+    # позволяют Marching Cubes найти поверхность между центрами вокселей.
+    import cv2
+    signed_sils = _signed_silhouettes(sils)
 
     # space carving силуэтами камер — только по УЖЕ занятым вокселям (экономия
     # памяти и времени: проецируем не всю сетку, а лишь кандидатов из extrusion).
@@ -91,26 +176,242 @@ def visual_hull(
             hom = np.concatenate(
                 [centers, np.ones((len(centers), 1), np.float32)], axis=1
             )
-            for s in sils:
+            fusion = np.full(len(centers), np.inf, dtype=np.float32)
+            support = np.zeros(len(centers), dtype=np.uint8)
+            boundary_support = np.zeros(len(centers), dtype=np.uint8)
+            free = np.zeros(len(centers), dtype=np.uint8)
+            for s, sdf in signed_sils:
                 uvw = (s.P.astype(np.float32) @ hom.T).T
                 zc = uvw[:, 2]
                 with np.errstate(divide="ignore", invalid="ignore"):
-                    u = np.round(uvw[:, 0] / zc).astype(np.int32)
-                    v = np.round(uvw[:, 1] / zc).astype(np.int32)
+                    uf = uvw[:, 0] / zc
+                    vf = uvw[:, 1] / zc
                 W, Hh = s.size
-                inb = (zc > 1e-6) & (u >= 0) & (u < W) & (v >= 0) & (v < Hh)
-                inside = np.zeros(len(centers), dtype=bool)
-                inside[inb] = s.mask[v[inb], u[inb]]
-                keep &= inside
-            occ = np.zeros_like(occ)
-            kept = idx[keep]
-            occ[kept[:, 0], kept[:, 1], kept[:, 2]] = True
+                inb = (
+                    (zc > 1e-6) & (uf >= 0.0) & (uf <= W - 1.0)
+                    & (vf >= 0.0) & (vf <= Hh - 1.0)
+                )
+                # remap ограничивает размер одной выходной стороны SHRT_MAX;
+                # облако кандидатов поэтому интерполируем безопасными блоками.
+                sampled_parts = []
+                for start in range(0, len(uf), 30_000):
+                    stop = min(start + 30_000, len(uf))
+                    sampled_parts.append(cv2.remap(
+                        sdf, uf[start:stop].astype(np.float32).reshape(-1, 1),
+                        vf[start:stop].astype(np.float32).reshape(-1, 1),
+                        interpolation=cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_CONSTANT, borderValue=-1e3,
+                    ).ravel())
+                sampled = np.concatenate(sampled_parts)
+                # пиксельное расстояние -> приближённое метрическое на глубине zc
+                mm_per_px = zc / max(float(s.K[0, 0]), 1e-6)
+                metric_sdf = sampled * mm_per_px
+                # remap возвращает borderValue вне изображения, но out-of-FOV
+                # означает UNKNOWN, а не отрицательное расстояние/free.
+                metric_sdf[~inb] = np.inf
+                fusion = np.minimum(fusion, metric_sdf)
+                tolerance_mm = np.maximum(
+                    mm_per_px * float(silhouette_tolerance_px), 0.0
+                )
+                contradicted = inb & (metric_sdf < -tolerance_mm)
+                supported = inb & (metric_sdf >= 0.0)
+                keep &= ~contradicted
+                support += supported.astype(np.uint8)
+                free += contradicted.astype(np.uint8)
+                boundary_support += (
+                    inb & (np.abs(metric_sdf) <= voxel)
+                ).astype(np.uint8)
+
+            laser_margin = (top - Z3).astype(np.float32)
+            ii, jj, kk = idx[:, 0], idx[:, 1], idx[:, 2]
+            laser_near = np.abs(laser_margin[ii, jj, kk]) <= voxel
+
+            # Evidence semantics:
+            #   FREE     — хотя бы один сенсор исключил voxel;
+            #   OCCUPIED — непосредственно наблюдаемая полоса лазера или
+            #              касательная граница хотя бы одного силуэта;
+            #   UNKNOWN  — допустимая внутренность visual hull без depth.
+            state_grid = np.full(occ.shape, FREE, dtype=np.uint8)
+            candidate_state = np.full(len(idx), FREE, dtype=np.uint8)
+            candidate_state[keep] = UNKNOWN
+            observed = keep & (laser_near | (boundary_support > 0))
+            candidate_state[observed] = OCCUPIED
+            state_grid[ii, jj, kk] = candidate_state
+
+            # Для совместимости occ остаётся консервативной заполненной
+            # гипотезой visual hull: UNKNOWN включается, но теперь не теряется
+            # его отличие от непосредственно наблюдаемой поверхности.
+            occ = state_grid != FREE
+
+            field = np.full(occ.shape, -voxel, dtype=np.float32)
+            candidate_field = np.minimum(fusion, laser_margin[ii, jj, kk])
+            field[idx[:, 0], idx[:, 1], idx[:, 2]] = candidate_field
+            log_odds_grid = np.zeros(occ.shape, dtype=np.float32)
+            camera_support_grid = np.zeros(occ.shape, dtype=np.uint8)
+            camera_boundary_grid = np.zeros(occ.shape, dtype=np.uint8)
+            free_evidence_grid = np.zeros(occ.shape, dtype=np.uint8)
+            laser_support_grid = np.zeros(occ.shape, dtype=bool)
+            # Inside силуэта не является occupied evidence. Положительный
+            # log-odds появляется только у измеренной поверхности.
+            logodds = (-4.0 * free + boundary_support + 2.0 * laser_near)
+            log_odds_grid[ii, jj, kk] = np.clip(logodds, -10.0, 10.0)
+            camera_support_grid[ii, jj, kk] = support
+            camera_boundary_grid[ii, jj, kk] = boundary_support
+            free_evidence_grid[ii, jj, kk] = free
+            laser_support_grid[ii, jj, kk] = laser_near
+        else:
+            field = np.where(occ, voxel, -voxel).astype(np.float32)
+            log_odds_grid = np.zeros(occ.shape, dtype=np.float32)
+            camera_support_grid = np.zeros(occ.shape, dtype=np.uint8)
+            camera_boundary_grid = np.zeros(occ.shape, dtype=np.uint8)
+            free_evidence_grid = np.zeros(occ.shape, dtype=np.uint8)
+            laser_support_grid = np.zeros(occ.shape, dtype=bool)
+            state_grid = np.where(occ, UNKNOWN, FREE).astype(np.uint8)
+    else:
+        field = np.minimum(top - Z3, np.where(fp, voxel, -voxel)).astype(np.float32)
+        log_odds_grid = np.zeros(occ.shape, dtype=np.float32)
+        camera_support_grid = np.zeros(occ.shape, dtype=np.uint8)
+        camera_boundary_grid = np.zeros(occ.shape, dtype=np.uint8)
+        free_evidence_grid = np.zeros(occ.shape, dtype=np.uint8)
+        laser_support_grid = np.abs(top - Z3) <= voxel
+        state_grid = np.where(occ, UNKNOWN, FREE).astype(np.uint8)
+        state_grid[laser_support_grid & occ] = OCCUPIED
 
     ci, cj, ck = np.where(occ)
     pts = np.stack(
         [gx[ci], gy[cj], gz[ck]], axis=1
     ) + voxel * 0.5 if len(ci) else np.zeros((0, 3))
 
-    return Reconstruction(
-        origin=np.array([x0, y0, z0]), voxel=voxel, occ=occ, points=pts
+    surface_points = np.zeros((0, 3), dtype=float)
+    surface_normals = np.zeros((0, 3), dtype=float)
+    surface_faces = np.zeros((0, 3), dtype=np.int32)
+    surface_confidence = np.zeros(0, dtype=float)
+    surface_source = np.zeros(0, dtype=np.uint8)
+    adaptive_blocks = 0
+    refinement_status = "not_requested"
+    try:
+        from skimage.measure import marching_cubes
+        if np.nanmin(field) < 0.0 < np.nanmax(field):
+            verts, faces, normals, _ = marching_cubes(
+                field, level=0.0, spacing=(voxel, voxel, voxel)
+            )
+            surface_points = verts + np.array([x0, y0, z0]) + voxel * 0.5
+            surface_normals = normals
+            surface_faces = faces.astype(np.int32)
+            if adaptive_step is not None and 0.0 < adaptive_step < voxel:
+                evaluator = lambda query: sample_sensor_field(
+                    query, signed_sils, interp, outside_value=voxel
+                )
+                refined = adaptive_marching_cubes(
+                    field,
+                    np.array([x0, y0, z0], dtype=float) + voxel * 0.5,
+                    coarse_step=voxel,
+                    fine_step=float(adaptive_step),
+                    block_cells=adaptive_block_cells,
+                    evaluator=evaluator,
+                    max_blocks=adaptive_max_blocks,
+                )
+                refined_points, refined_faces, refined_normals, adaptive_blocks = refined
+                if refined_points is not None and len(refined_faces):
+                    surface_points = refined_points
+                    surface_faces = refined_faces
+                    surface_normals = refined_normals
+                    refinement_status = "applied"
+                elif adaptive_blocks > adaptive_max_blocks:
+                    refinement_status = "skipped_block_budget"
+                else:
+                    refinement_status = "failed"
+            if taubin_iterations > 0 and len(surface_faces):
+                import pyvista as pv
+                pv_faces = np.hstack([
+                    np.full((len(surface_faces), 1), 3, dtype=np.int64),
+                    surface_faces,
+                ]).ravel()
+                raw = pv.PolyData(surface_points, pv_faces).clean()
+                smooth = raw.smooth_taubin(
+                    n_iter=taubin_iterations,
+                    pass_band=taubin_pass_band,
+                    feature_smoothing=False,
+                    boundary_smoothing=False,
+                    non_manifold_smoothing=False,
+                    normalize_coordinates=True,
+                )
+                smooth.compute_normals(
+                    point_normals=True, cell_normals=False,
+                    auto_orient_normals=True, consistent_normals=True,
+                    inplace=True,
+                )
+                surface_points = np.asarray(smooth.points, dtype=float)
+                surface_faces = np.asarray(smooth.regular_faces, dtype=np.int32)
+                surface_normals = np.asarray(smooth.point_data["Normals"], dtype=float)
+    except (ImportError, ValueError):
+        pass
+
+    result = Reconstruction(
+        origin=np.array([x0, y0, z0]), voxel=voxel, occ=occ, points=pts,
+        surface_points=surface_points, surface_normals=surface_normals,
+        surface_faces=surface_faces,
+        surface_confidence=surface_confidence, surface_source=surface_source,
+        measured_points=measured_points, field=field,
+        log_odds=log_odds_grid, camera_support=camera_support_grid,
+        camera_boundary_support=camera_boundary_grid,
+        free_evidence=free_evidence_grid, laser_support=laser_support_grid,
+        state=state_grid,
+        adaptive_step=(float(adaptive_step) if adaptive_step else None),
+        adaptive_blocks=adaptive_blocks,
+        refinement_status=refinement_status,
     )
+    _update_surface_metadata(result)
+    return result
+
+
+def refine_surface(
+    recon: Reconstruction,
+    readings: list[Reading],
+    step: float = 1.0,
+    block_cells: int = 8,
+    max_blocks: int = 2500,
+) -> Reconstruction:
+    """Локально уточнить поверхность, повторно используя coarse-реконструкцию.
+
+    Объём, evidence и облако центров вокселей не строятся заново. Меняются
+    только surface mesh, нормали и их metadata.
+    """
+    if recon.field is None or not (0.0 < step < recon.voxel):
+        return recon
+    silhouettes, heightmaps = _split(readings)
+    if not heightmaps:
+        raise ValueError("Для уточнения требуется карта высот")
+    heightmap = heightmaps[0]
+    interpolator = RegularGridInterpolator(
+        (heightmap.y_coords, heightmap.x_coords),
+        heightmap.height,
+        bounds_error=False,
+        fill_value=np.nan,
+    )
+    signed = _signed_silhouettes(silhouettes)
+    evaluator = lambda points: sample_sensor_field(
+        points, signed, interpolator, outside_value=recon.voxel
+    )
+    points, faces, normals, blocks = adaptive_marching_cubes(
+        recon.field,
+        recon.origin + recon.voxel * 0.5,
+        coarse_step=recon.voxel,
+        fine_step=float(step),
+        block_cells=block_cells,
+        evaluator=evaluator,
+        max_blocks=max_blocks,
+    )
+    recon.adaptive_step = float(step)
+    recon.adaptive_blocks = blocks
+    if points is not None and faces is not None and len(faces):
+        recon.surface_points = points
+        recon.surface_faces = faces
+        recon.surface_normals = normals
+        recon.refinement_status = "applied"
+        _update_surface_metadata(recon)
+    elif blocks > max_blocks:
+        recon.refinement_status = "skipped_block_budget"
+    else:
+        recon.refinement_status = "failed"
+    return recon

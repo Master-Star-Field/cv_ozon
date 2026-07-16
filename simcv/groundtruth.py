@@ -29,6 +29,7 @@ from shapely.geometry import MultiPolygon
 
 from . import classify, geometry
 from .geometry import SectionCircularity
+from .interval_bnb import search_intervals
 
 
 @dataclass
@@ -38,6 +39,9 @@ class AxisProfile:
     K: np.ndarray                # K каждого сечения (0, если сечение пустое)
     longest_run: int = 0         # макс. число подряд идущих круглых сечений
     run_span_mm: float = 0.0     # длина этой полосы вдоль оси, мм
+    exact_leaves: int = 0        # листьев, дошедших до индивидуального расчёта
+    accepted_intervals: int = 0  # интервалов, принятых целиком B&B
+    rejected_intervals: int = 0  # интервалов, отброшенных целиком B&B
 
 
 @dataclass
@@ -66,7 +70,9 @@ class GroundTruth:
         for p in self.profiles:
             lines.append(
                 f"  ось {p.axis}: maxK={p.K.max():.3f}  "
-                f"полоса круглости={p.longest_run} срезов (~{p.run_span_mm:.0f} мм)"
+                f"полоса круглости={p.longest_run} срезов (~{p.run_span_mm:.0f} мм), "
+                f"B&B exact={p.exact_leaves} accept={p.accepted_intervals} "
+                f"reject={p.rejected_intervals}"
             )
         if self.best_hit is not None:
             h = self.best_hit
@@ -115,6 +121,7 @@ def analyze_mesh(
     min_area: float = 25.0,
     min_run: int = 3,
     r_significance: float = 0.03,
+    use_interval_bnb: bool = True,
 ) -> GroundTruth:
     """Эталонная оценка меша.
 
@@ -149,22 +156,73 @@ def analyze_mesh(
             sections = [None] * len(heights)
 
         Ks = np.zeros(len(heights))
+        simple_polys = [None] * len(heights)
         for i, sec in enumerate(sections):
             if sec is None:
                 continue
             polys = getattr(sec, "polygons_full", None)
             if not polys:
                 continue
-            geom = polys[0] if len(polys) == 1 else MultiPolygon(list(polys))
-            circ = geometry.section_max_circularity(
-                geom, resolution=raster_resolution, min_area=min_area
+            significant = [p for p in polys if p.area >= min_area]
+            if len(significant) == 1:
+                # Interval B&B обрабатывает обычный однокомпонентный случай.
+                _, radius = geometry.min_enclosing_circle(
+                    np.asarray(significant[0].exterior.coords)
+                )
+                if radius >= r_min:
+                    simple_polys[i] = significant[0]
+            elif significant:
+                # Многокомпонентные сечения сохраняют прежнюю семантику max K.
+                geom = MultiPolygon(significant)
+                circ = geometry.section_max_circularity(
+                    geom, resolution=raster_resolution, min_area=min_area
+                )
+                if circ is not None and circ.R_circumscribed >= r_min:
+                    Ks[i] = circ.K
+                    if circ.K > max_K:
+                        max_K = circ.K
+                        best_hit = SliceHit(
+                            axis=ai, position=float(heights[i]), circ=circ
+                        )
+
+        if use_interval_bnb:
+            bnb = search_intervals(simple_polys, threshold=geometry.K_THRESHOLD)
+            for i, poly in enumerate(simple_polys):
+                if poly is not None:
+                    Ks[i] = bnb.values[i]
+        else:
+            # Контрольный старый режим: каждое сечение считается независимо.
+            from .interval_bnb import IntervalSearchResult
+            bnb = IntervalSearchResult(
+                passed=np.zeros(len(heights), bool),
+                values=np.zeros(len(heights)), exact_leaves=0,
+                accepted_intervals=0, rejected_intervals=0,
             )
-            if circ is None or circ.R_circumscribed < r_min:
-                continue
-            Ks[i] = circ.K
-            if circ.K > max_K:
-                max_K = circ.K
-                best_hit = SliceHit(axis=ai, position=float(heights[i]), circ=circ)
+            for i, poly in enumerate(simple_polys):
+                if poly is None:
+                    continue
+                circ = geometry.circularity_of_polygon(
+                    poly, resolution=raster_resolution
+                )
+                Ks[i] = circ.K
+                bnb.exact_leaves += 1
+
+        # Для отчётных r/R точно пересчитываем только лучший представитель оси.
+        if np.any(Ks > max_K):
+            order = np.argsort(Ks)[::-1]
+            for i in order:
+                poly = simple_polys[int(i)]
+                if poly is None:
+                    continue
+                circ = geometry.circularity_of_polygon(
+                    poly, resolution=raster_resolution
+                )
+                if circ.K > max_K:
+                    max_K = circ.K
+                    best_hit = SliceHit(
+                        axis=ai, position=float(heights[i]), circ=circ
+                    )
+                break
 
         run, _ = _longest_run(Ks > geometry.K_THRESHOLD)
         step = (heights[1] - heights[0]) if len(heights) > 1 else 0.0
@@ -174,6 +232,9 @@ def analyze_mesh(
             K=Ks,
             longest_run=run,
             run_span_mm=float(run * abs(step)),
+            exact_leaves=bnb.exact_leaves,
+            accepted_intervals=bnb.accepted_intervals,
+            rejected_intervals=bnb.rejected_intervals,
         )
         profiles.append(prof)
         if run >= min_run:

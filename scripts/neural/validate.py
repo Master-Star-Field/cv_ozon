@@ -3,18 +3,14 @@
 
 Печатает таблицу: категория нейро / эталон, совпадение, время на объект.
 
-    python validate_neural.py --method depth
-    python validate_neural.py --method depth --device cpu
+    python -m scripts.neural.validate --method depth
 """
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
-
 from simcv import groundtruth, meshio
-from run_neural import get_method, save_artifacts
-
-DATA = Path(__file__).parent / "data" / "doc-1782987733" / "Stl"
+from simcv.paths import DATA
+from .run import get_method, save_artifacts
 
 
 def main(argv=None):

@@ -6,10 +6,12 @@
 """
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pyvista as pv
 
-import config
+from . import config
 from .estimate import Estimate
 from .groundtruth import GroundTruth
 
@@ -24,11 +26,13 @@ def trimesh_to_pv(mesh) -> pv.PolyData:
 
 
 class SimulationScene:
-    def __init__(self, plotter: pv.Plotter, mesh, gt: GroundTruth, est: Estimate):
+    def __init__(self, plotter: pv.Plotter, mesh, gt: GroundTruth, est: Estimate,
+                 cameras=None):
         self.p = plotter
         self.mesh = mesh
         self.gt = gt
         self.est = est
+        self.cameras = cameras or config.CAMERAS
         self.actor = None
         self._build()
 
@@ -54,7 +58,7 @@ class SimulationScene:
         p.add_mesh(zone, color="#112233", opacity=0.35)
 
         # Гизмо камер: тело камеры, усечённая пирамида обзора, «отвес» на ленту.
-        for cfg in config.CAMERAS:
+        for cfg in self.cameras:
             self._add_camera_gizmo(cfg)
 
         # Линия и «плоскость» лазера + гизмо излучателя над лентой.
@@ -97,8 +101,11 @@ class SimulationScene:
         fwd = tgt - pos
         dist = float(np.linalg.norm(fwd))
         fwd /= max(dist, 1e-9)
-        up_w = np.array([0.0, 0.0, 1.0])
+        up_w = np.asarray(cfg.up, float)
         right = np.cross(fwd, up_w)
+        if np.linalg.norm(right) < 1e-9:
+            up_w = np.array([0.0, 1.0, 0.0])
+            right = np.cross(fwd, up_w)
         right /= max(np.linalg.norm(right), 1e-9)
         cam_up = np.cross(right, fwd)
 
@@ -152,7 +159,7 @@ class SimulationScene:
 
 
 def animate(scene: SimulationScene, off_screen=False, gif_path=None,
-            n_frames=90):
+            n_frames=90, fps=30):
     """Прогоняет объект через участок.
 
     В offscreen-режиме собирает кадры (screenshot) и сохраняет GIF через Pillow
@@ -170,6 +177,10 @@ def animate(scene: SimulationScene, off_screen=False, gif_path=None,
         p.update()
         if off_screen:
             frames.append(p.screenshot(return_img=True))
+        else:
+            # Без ограничения частоты цикл завершается быстрее, чем macOS/VTK
+            # успевает показать первые кадры, и движение визуально не видно.
+            time.sleep(1.0 / fps)
     scene.set_object_x(0.0)  # оставить объект в зоне
     p.update()
 

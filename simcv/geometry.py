@@ -20,8 +20,7 @@ from typing import Iterable
 
 import cv2
 import numpy as np
-from scipy import ndimage
-from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 
 # Порог критерия «круг в сечении».
@@ -37,6 +36,9 @@ class SectionCircularity:
     K: float
     center_inscribed: tuple[float, float]
     center_circumscribed: tuple[float, float]
+    lower_bound: float = 0.0
+    upper_bound: float = 1.0
+    method: str = "exact_raster"
 
     @property
     def is_round(self) -> bool:
@@ -96,8 +98,10 @@ def max_inscribed_circle(
     mask = np.zeros((ny, nx), dtype=np.uint8)
     cv2.fillPoly(mask, [np.stack([px, py], axis=1)], color=1)
 
-    # distance_transform_edt: расстояние до ближайшего нуля (границы) в пикселях.
-    dist = ndimage.distance_transform_edt(mask)
+    # OpenCV заметно быстрее scipy.ndimage.distance_transform_edt на масках,
+    # которые многократно строятся при нарезке STL. DIST_MASK_PRECISE сохраняет
+    # точное евклидово расстояние, поэтому смысл критерия K не меняется.
+    dist = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
     idx = int(np.argmax(dist))
     r_pix = float(dist.flat[idx])
     cy_pix, cx_pix = np.unravel_index(idx, dist.shape)
@@ -127,10 +131,33 @@ def _fill_holes(poly: Polygon) -> Polygon:
 def circularity_of_polygon(
     poly: Polygon, resolution: float | None = None
 ) -> SectionCircularity:
-    """K = r/R для одной связной компоненты (с заполнением отверстий)."""
+    """K = r/R с быстрыми строгими сертификатами и точным fallback.
+
+    Для любого общего центра c величина rho(c)/Q(c) <= r/R даёт нижнюю
+    оценку. Верхняя оценка: r не больше половины минимальной ширины выпуклой
+    оболочки, а R здесь вычисляется минимальной описанной окружностью.
+    Distance transform запускается только если порог лежит между оценками.
+    """
     filled = _fill_holes(poly)
     ext = np.asarray(filled.exterior.coords, dtype=np.float64)
     center_R, R = min_enclosing_circle(ext)
+
+    lower, lower_center = shared_center_lower_bound(filled, center_R)
+    upper = circularity_upper_bound(filled, R)
+    if lower > K_THRESHOLD:
+        rho = float(Point(lower_center).distance(filled.exterior))
+        return SectionCircularity(
+            r_inscribed=rho, R_circumscribed=R, K=lower,
+            center_inscribed=lower_center, center_circumscribed=center_R,
+            lower_bound=lower, upper_bound=upper, method="lower_certificate",
+        )
+    if upper <= K_THRESHOLD:
+        return SectionCircularity(
+            r_inscribed=upper * R, R_circumscribed=R, K=upper,
+            center_inscribed=lower_center, center_circumscribed=center_R,
+            lower_bound=lower, upper_bound=upper, method="upper_certificate",
+        )
+
     center_r, r = max_inscribed_circle(filled, resolution=resolution)
     K = min((r / R), 1.0) if R > 1e-9 else 0.0  # r/R не может превышать 1
     return SectionCircularity(
@@ -139,7 +166,56 @@ def circularity_of_polygon(
         K=float(K),
         center_inscribed=center_r,
         center_circumscribed=center_R,
+        lower_bound=lower,
+        upper_bound=upper,
+        method="exact_raster",
     )
+
+
+def shared_center_lower_bound(
+    polygon: Polygon, enclosing_center: tuple[float, float] | None = None
+) -> tuple[float, tuple[float, float]]:
+    """Строгая нижняя оценка max rho(c)/Q(c) по дешёвому набору центров."""
+    ext = np.asarray(polygon.exterior.coords, dtype=float)
+    minx, miny, maxx, maxy = polygon.bounds
+    candidates = [
+        polygon.representative_point(),
+        polygon.centroid,
+        Point((0.5 * (minx + maxx), 0.5 * (miny + maxy))),
+        Point(np.mean(ext[:-1], axis=0)),
+    ]
+    if enclosing_center is not None:
+        candidates.append(Point(enclosing_center))
+
+    best = 0.0
+    best_center = tuple(float(x) for x in polygon.representative_point().coords[0])
+    for c in candidates:
+        if not polygon.covers(c):
+            continue
+        xy = np.asarray(c.coords[0], dtype=float)
+        rho = float(c.distance(polygon.exterior))
+        Q = float(np.linalg.norm(ext - xy, axis=1).max())
+        value = min(rho / Q, 1.0) if Q > 1e-12 else 0.0
+        if value > best:
+            best = value
+            best_center = (float(xy[0]), float(xy[1]))
+    return best, best_center
+
+
+def circularity_upper_bound(polygon: Polygon, R: float) -> float:
+    """Строгая верхняя оценка K через минимальную ширину выпуклой оболочки."""
+    if R <= 1e-12:
+        return 0.0
+    hull = np.asarray(polygon.convex_hull.exterior.coords, dtype=np.float32)
+    if len(hull) < 4:
+        return 0.0
+    _, (width, height), _ = cv2.minAreaRect(hull.reshape(-1, 1, 2))
+    positive = np.asarray([width, height], dtype=float)
+    positive = positive[positive > 1e-12]
+    if not len(positive):
+        return 0.0
+    r_upper = 0.5 * float(positive.min())
+    return min(r_upper / R, 1.0)
 
 
 def section_max_circularity(

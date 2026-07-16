@@ -13,48 +13,8 @@ from __future__ import annotations
 
 import numpy as np
 import trimesh
-from scipy import ndimage
 
 from .base import HeightmapReading, Sensor, WorldState
-
-
-def top_heightmap_sampled(
-    mesh: trimesh.Trimesh, xs: np.ndarray, ys: np.ndarray,
-    samples_per_cell: float = 8.0, min_samples: int = 50_000,
-) -> np.ndarray:
-    """Быстрая карта высот через выборку точек поверхности + scatter-max.
-
-    Вместо цикла по граням (медленно на плотных мешах) равномерно сэмплируем
-    точки поверхности и в каждую ячейку сетки кладём МАКСИМАЛЬНУЮ высоту — это
-    автоматически даёт верхнюю огибающую (нижние грани перекрываются верхними).
-    Полностью векторизовано, время не зависит от числа граней.
-    """
-    nx, ny = len(xs), len(ys)
-    dx = xs[1] - xs[0] if nx > 1 else 1.0
-    dy = ys[1] - ys[0] if ny > 1 else 1.0
-    x0, y0 = xs[0], ys[0]
-
-    n_cells = nx * ny
-    N = max(min_samples, int(samples_per_cell * n_cells))
-    try:
-        pts = mesh.sample(N)
-    except Exception:
-        pts = mesh.vertices
-    # добавляем вершины, чтобы гарантированно захватить крайние точки габарита
-    pts = np.vstack([np.asarray(pts), mesh.vertices])
-
-    ix = np.clip(np.round((pts[:, 0] - x0) / dx).astype(np.int64), 0, nx - 1)
-    iy = np.clip(np.round((pts[:, 1] - y0) / dy).astype(np.int64), 0, ny - 1)
-    Z = np.full((ny, nx), -np.inf, dtype=float)
-    np.maximum.at(Z, (iy, ix), pts[:, 2])
-
-    # закрываем одиночные дыры внутри футпринта (nan-max по окрестности 3×3)
-    holes = np.isinf(Z)
-    if holes.any():
-        filled = ndimage.grey_dilation(np.where(holes, -np.inf, Z), size=3)
-        Z = np.where(holes, filled, Z)
-    Z[np.isinf(Z)] = np.nan
-    return Z
 
 
 def top_heightmap(
@@ -109,19 +69,25 @@ def top_heightmap(
 
 
 class LaserProfiler(Sensor):
-    def __init__(self, cfg, noise_cfg=None, grid_step: float = 2.0):
+    def __init__(self, cfg, noise_cfg=None,
+                 grid_step: float | tuple[float, float] = (0.5, 0.5)):
         self.cfg = cfg
         self.name = cfg.name
         self.noise = noise_cfg
-        self.grid_step = grid_step
+        if np.isscalar(grid_step):
+            self.step_x = self.step_y = float(grid_step)
+        else:
+            self.step_x, self.step_y = map(float, grid_step)
 
     def capture(self, world: WorldState) -> HeightmapReading:
         mesh = world.mesh
         lo, hi = mesh.bounds
-        step = self.grid_step
-        xs = np.arange(lo[0], hi[0] + step, step)
-        ys = np.arange(lo[1], hi[1] + step, step)
-        Z = top_heightmap_sampled(mesh, xs, ys)
+        xs = np.arange(lo[0], hi[0] + self.step_x, self.step_x)
+        ys = np.arange(lo[1], hi[1] + self.step_y, self.step_y)
+        # Детерминированный треугольный z-buffer. В отличие от случайного
+        # surface sampling не создаёт скачущие профили цилиндра и не требует
+        # морфологического заполнения неизвестных ячеек.
+        Z = top_heightmap(mesh, xs, ys, up_only=True)
 
         if self.noise is not None and getattr(self.noise, "enable", False):
             std = float(getattr(self.noise, "laser_std_mm", 0.0))
