@@ -46,7 +46,7 @@ def test_overlapping_triangles_are_unioned_not_even_odd_cancelled():
 
 
 def test_top_camera_covers_allowed_footprint_at_max_laser_height():
-    top_cfg = next(c for c in config.CAMERAS_NEW if c.name == "cam_top")
+    top_cfg = next(c for c in config.CAMERAS if c.name == "cam_top")
     camera = DepthCamera(top_cfg, carve_width=config.RECON.carve_width)
     corners = np.array([
         [x, y, z]

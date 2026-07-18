@@ -84,8 +84,8 @@ class LaserProfiler(Sensor):
         lo, hi = mesh.bounds
         xs = np.arange(lo[0], hi[0] + self.step_x, self.step_x)
         ys = np.arange(lo[1], hi[1] + self.step_y, self.step_y)
-        # Детерминированный треугольный z-buffer. В отличие от случайного
-        # surface sampling не создаёт скачущие профили цилиндра и не требует
+        # Детерминированный треугольный буфер глубины. В отличие от случайной
+        # выборки поверхности он не создаёт скачущие профили цилиндра и не требует
         # морфологического заполнения неизвестных ячеек.
         Z = top_heightmap(mesh, xs, ys, up_only=True)
 

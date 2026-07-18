@@ -1,8 +1,7 @@
-"""Правила классификации B/C/D (docs/agent/classification-rules.md).
+"""Правила классификации B/C/D.
 
-Приоритет фиксирован: сначала габариты, затем форма.
-Сравнение габаритов — по отсортированным по убыванию тройкам (допущение из
-classification-rules.md: ориентация товара на ленте не фиксирована).
+Сначала проверяются габариты, затем форма. Габариты сортируются по убыванию,
+поэтому решение не зависит от ориентации товара на ленте.
 """
 from __future__ import annotations
 
@@ -82,14 +81,3 @@ def classify(dims: np.ndarray, max_K: float) -> Decision:
         size_margin_mm=margin,
         K_margin=K_margin,
     )
-
-
-def confidence_flag(dec: Decision, size_tol_mm: float = 5.0, K_tol: float = 0.05) -> str:
-    """Грубая метка уверенности для пограничных объектов.
-
-    Если объект близко к порогу (по габаритам или K) — помечаем «low», чтобы
-    в реальной системе такой товар можно было увести на повторную проверку.
-    """
-    if abs(dec.size_margin_mm) <= size_tol_mm or abs(dec.K_margin) <= K_tol:
-        return "low"
-    return "high"

@@ -1,36 +1,45 @@
 # Служебные команды
 
-Скрипты запускаются из корня репозитория как Python modules. Так импорты не
-зависят от текущего файла и не требуют изменения `sys.path`.
+Все команды запускаются из корня репозитория после активации `.venv`.
 
-## analysis
+## Webots
+
+```bash
+python scripts/webots/configure_python.py --preferences
+python scripts/webots/prepare_assets.py
+python scripts/webots/run.py --product cylinder
+python scripts/webots/run.py --rig-editor
+```
+
+## Проверки алгоритма
+
+```bash
+python -m scripts.benchmarks.categories --refinement auto --no-noise
+python -m scripts.benchmarks.latency --refinement auto --budget-ms 1500
+python -m scripts.benchmarks.reconstruction_quality --voxel 3 --adaptive-step 1
+python -m scripts.benchmarks.segmentation --csv out/segmentation.csv
+python -m scripts.benchmarks.noise
+python -m scripts.benchmarks.poses \
+  --camera-input rgb-segmented --refinement auto
+```
+
+## Анализ эталонных STL
+
+Эти команды не входят в рабочий вычислительный тракт. Они нужны для проверки
+правил классификации и качества реконструкции.
 
 ```bash
 python -m scripts.analysis.analyze_stl --all
 python -m scripts.analysis.sweep_sections "data/Stl/Тарелка.stl"
 ```
 
-## benchmarks
+## Обновление примера
+
+После успешного прохода товара в Webots:
 
 ```bash
-python -m scripts.benchmarks.categories --refinement auto --no-noise
-python -m scripts.benchmarks.latency --refinement auto --budget-ms 1500
-python -m scripts.benchmarks.reconstruction_quality --voxel 3 --adaptive-step 1
-python -m scripts.benchmarks.camera_ab --refinement auto
-python -m scripts.benchmarks.noise
-python -m scripts.benchmarks.poses --modes strict --refinement auto
-python -m scripts.benchmarks.segmentation --csv out/segmentation_natural.csv
-python -m scripts.benchmarks.poses --camera-input rgb-segmented --modes strict
-python -m scripts.benchmarks.mask_free --poses natural yaw45 yaw90_shift roll90_shift oblique
+python -m scripts.examples.update_webots_example
 ```
 
-## neural
-
-Это отдельный camera-only исследовательский трек.
-
-```bash
-python -m scripts.neural.run --method depth --stl "data/Stl/Тарелка.stl"
-python -m scripts.neural.validate --method pointcloud
-python -m scripts.neural.train_pointcloud
-python -m scripts.neural.fetch_weights
-```
+Скрипт берёт последний полный каталог `out/webots/` и обновляет компактные
+иллюстрации и численный результат в `examples/webots_cylinder/`.

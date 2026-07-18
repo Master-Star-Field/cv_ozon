@@ -1,8 +1,8 @@
-"""Foreground segmentation from RGB and an empty-belt reference.
+"""Сегментация товара по RGB-кадру и эталону пустой ленты.
 
-The segmenter never receives an STL mesh or a rendered ground-truth mask.  It
-uses only the current calibrated RGB frame, an empty-belt reference and the
-laser height map to define a conservative image ROI.
+Сегментатор не получает STL или эталонную маску. Он использует текущий
+калиброванный RGB-кадр, снимок пустой ленты и карту высот профилометра,
+которая задаёт консервативную область интереса на изображении.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class BackgroundSegmenter:
     def _laser_geometry(
         self, reading: RGBReading, heightmap: HeightmapReading,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Project measured laser columns into ROI, seeds and column prior."""
+        """Спроецировать измерения лазера в область, метки и априорные столбцы."""
         valid = np.isfinite(heightmap.height)
         yi, xi = np.where(valid)
         roi = np.zeros(reading.rgb.shape[:2], np.uint8)
@@ -41,8 +41,8 @@ class BackgroundSegmenter:
         column_prior = np.zeros_like(roi)
         if not len(xi):
             return roi.astype(bool), seed.astype(bool), column_prior.astype(bool)
-        # Bound the projection cost on large objects while retaining the full
-        # outline and top/bottom extent of the measured columns.
+        # Ограничиваем стоимость проекции крупных объектов, сохраняя контур,
+        # верх и низ измеренных вертикальных столбцов.
         stride = max(1, len(xi) // 8000)
         xi = xi[::stride]
         yi = yi[::stride]
@@ -130,7 +130,7 @@ class BackgroundSegmenter:
     def _compensate_exposure(
         current: np.ndarray, background: np.ndarray, roi: np.ndarray,
     ) -> np.ndarray:
-        """Remove small global exposure drift using known background pixels."""
+        """Компенсировать общий дрейф экспозиции по известному фону."""
         stable = ~roi
         if stable.sum() < 100:
             stable = np.ones_like(roi, bool)
@@ -167,8 +167,8 @@ class BackgroundSegmenter:
         edge_score = 0.10 * np.hypot(gx_cur - gx_bg, gy_cur - gy_bg)
         score = color_score + np.minimum(edge_score, 18.0)
 
-        # Cast shadows mostly change value, not chromaticity. Suppressing them
-        # prevents a shadow on the belt from becoming part of the visual hull.
+        # Тень в основном меняет яркость, а не цветность. Её подавление не даёт
+        # тени на ленте попасть в визуальную оболочку товара.
         hsv_cur = cv2.cvtColor(current, cv2.COLOR_RGB2HSV).astype(np.float32)
         hsv_bg = cv2.cvtColor(bg, cv2.COLOR_RGB2HSV).astype(np.float32)
         value_ratio = (hsv_cur[..., 2] + 1.0) / (hsv_bg[..., 2] + 1.0)
@@ -181,17 +181,16 @@ class BackgroundSegmenter:
             (value_ratio > 0.45) & (value_ratio < 0.96)
             & (chroma_delta < 10.0)
         )
-        # A measured laser column is physical object support; a dark neutral
-        # pixel there must not be discarded merely because it resembles a
-        # cast shadow on the belt.
+        # Измеренный лазером столбец подтверждает наличие товара. Тёмный
+        # нейтральный пиксель в нём нельзя отбрасывать как обычную тень.
         shadow &= ~laser_prior
         score[shadow] *= 0.30
         score[~roi] = 0.0
 
         threshold = float(self.color_threshold)
         high_confidence = (score >= threshold) & roi
-        # GrabCut is initialized only from sensor evidence: empty-belt pixels,
-        # RGB change and laser surface projections. It receives no STL mask.
+        # GrabCut инициализируется только измерениями: пикселями пустой ленты,
+        # изменениями RGB и проекциями лазера. Маска из STL ему недоступна.
         gc_mask = np.full(score.shape, cv2.GC_PR_BGD, np.uint8)
         gc_mask[~roi] = cv2.GC_BGD
         gc_mask[(score >= 0.60 * threshold) & roi] = cv2.GC_PR_FGD
@@ -216,17 +215,16 @@ class BackgroundSegmenter:
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel3)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel5)
         mask |= laser_seed.astype(np.uint8)
-        # If the product is visually indistinguishable from the belt, RGB
-        # cannot recover its interior. Fall back to the conservative extrusion
-        # of measured laser columns instead of returning a destructive empty
-        # silhouette. This still uses only sensor readings.
+        # Если товар визуально сливается с лентой, RGB не восстановит его
+        # внутренность. Вместо пустой разрушающей маски используем
+        # консервативную экструзию измеренных лазером столбцов.
         prior_area = int(np.count_nonzero(laser_prior))
         if prior_area and np.count_nonzero(mask) < 0.65 * prior_area:
             mask |= laser_prior.astype(np.uint8)
 
-        # Keep only components supported by the laser-projected ROI and large
-        # enough to survive sensor noise. Multiple components are allowed for
-        # handles, holes and disconnected visible parts.
+        # Оставляем достаточно крупные компоненты внутри области, заданной
+        # лазером. Несколько компонент допустимы для ручек, отверстий и
+        # раздельных видимых частей.
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
         clean = np.zeros_like(mask)
         for label in range(1, count):

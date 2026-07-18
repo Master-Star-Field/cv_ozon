@@ -165,7 +165,7 @@ def analyze_mesh(
                 continue
             significant = [p for p in polys if p.area >= min_area]
             if len(significant) == 1:
-                # Interval B&B обрабатывает обычный однокомпонентный случай.
+                # Интервальный поиск обрабатывает обычный однокомпонентный случай.
                 _, radius = geometry.min_enclosing_circle(
                     np.asarray(significant[0].exterior.coords)
                 )
@@ -240,9 +240,9 @@ def analyze_mesh(
         if run >= min_run:
             is_round = True
 
-    # Категория: intrinsic OBB-габариты имеют приоритет. Мировой AABB зависит
+    # Категория: собственные OBB-габариты имеют приоритет. Мировой AABB зависит
     # от позы товара и остаётся только диагностикой измеренной проекции.
-    # max_K передаётся в classify только когда роундность подтверждена персистентностью,
+    # max_K передаётся в классификатор только когда круглость подтверждена серией срезов,
     # иначе формальный флаг круга гасится (одиночный срез не считается телом вращения).
     effective_K = max_K if is_round else min(max_K, geometry.K_THRESHOLD)
     decision = classify.classify(extents, effective_K)

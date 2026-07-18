@@ -27,12 +27,12 @@ DT = 1.0 / LASER_RATE_HZ    # с; путь за кадр = SPEED*DT = 0.5 мм
 @dataclass
 class CameraConfig:
     name: str
-    # intrinsics
+    # Внутренние параметры.
     width_px: int = 2448
     height_px: int = 2048
     pixel_size_mm: float = 3.45e-3   # 3.45 мкм
     focal_mm: float = 8.0
-    # extrinsics: позиция камеры и точка, куда она смотрит (мировые координаты)
+    # Внешние параметры: позиция и точка наблюдения в мировых координатах.
     position: tuple[float, float, float] = (0.0, 0.0, 800.0)
     look_at: tuple[float, float, float] = (0.0, 0.0, 0.0)
     up: tuple[float, float, float] = (0.0, 0.0, 1.0)
@@ -66,7 +66,7 @@ class CameraConfig:
 # поле зрения пересекает плоскость конвейера, поэтому дорожка видна в кадре.
 # Третья камера смотрит вертикально сверху и установлена выше всего рабочего
 # диапазона лазера; её FOV покрывает допустимый объект даже на максимальной Z.
-CAMERAS_NEW = [
+CAMERAS = [
     CameraConfig(
         name="cam_left",
         position=(RECOG_X, -450.0, 200.0 - 200.0 / 3.0 - 30.8),
@@ -103,29 +103,6 @@ CAMERAS_NEW = [
     ),
 ]
 
-# Исходная конфигурация репозитория: две наклонные камеры сбоку-сверху.
-CAMERAS_OLD = [
-    CameraConfig(
-        name="cam_left",
-        position=(-350.0, -450.0, 700.0),
-        look_at=(RECOG_X, 0.0, 60.0),
-    ),
-    CameraConfig(
-        name="cam_right",
-        position=(-350.0, 450.0, 700.0),
-        look_at=(RECOG_X, 0.0, 60.0),
-    ),
-]
-
-CAMERA_CONFIGS = {
-    "old": CAMERAS_OLD,
-    "new": CAMERAS_NEW,
-}
-
-# Конфигурация по умолчанию для обратной совместимости остальных скриптов.
-CAMERAS = CAMERAS_NEW
-
-
 @dataclass
 class LaserConfig:
     """Лазер-профилометр: линия поперёк ленты + камера триангуляции сверху."""
@@ -149,10 +126,10 @@ class NoiseConfig:
     depth_std_mm: float = 0.3        # шум глубины камер
     laser_std_mm: float = 0.15       # шум лазера по высоте
     silhouette_dilate_px: int = 0    # огрубление силуэта (эмуляция сегментации)
-    silhouette_soft_sigma_px: float = 1.0  # ширина soft foreground boundary
-    rgb_sensor_std: float = 2.0            # шум RGB, уровни 8-bit
-    rgb_exposure_gain_std: float = 0.02    # frame-to-frame gain
-    rgb_exposure_bias_std: float = 1.5     # frame-to-frame offset, 8-bit
+    silhouette_soft_sigma_px: float = 1.0  # ширина мягкой границы товара
+    rgb_sensor_std: float = 2.0            # шум RGB, уровни 8 бит
+    rgb_exposure_gain_std: float = 0.02    # изменение усиления между кадрами
+    rgb_exposure_bias_std: float = 1.5     # сдвиг экспозиции между кадрами, 8 бит
 
 
 NOISE = NoiseConfig()
@@ -161,22 +138,17 @@ NOISE = NoiseConfig()
 @dataclass
 class ReconConfig:
     carve_width: int = 1224          # половина нативной ширины камеры
-    silhouette_tolerance_px: float = 0.75  # subpixel uncertainty границы
-    camera_fusion_mode: str = "strict"    # robust включается для outlier stress/fault mode
-    camera_consensus_vetoes: int = 2       # сколько камер нужно для FREE
+    silhouette_tolerance_px: float = 0.75  # субпиксельная ошибка границы
     camera_calibration_uncertainty_mm: float = 0.5
-    camera_outlier_sigma: float = 3.0      # порог одиночного camera veto
-    rgb_mvs_width: int = 256               # mask-free plane-sweep input
-    rgb_mvs_depth_planes: int = 48
-    rgb_segmentation_width: int = 612      # class-agnostic background subtraction
+    rgb_segmentation_width: int = 612      # вычитание фона без классов товара
     rgb_segmentation_hq_width: int = 1224
-    segmentation_color_threshold: float = 16.0  # Lab-like score, 8-bit
+    segmentation_color_threshold: float = 16.0  # цветовая мера Lab, 8 бит
     segmentation_soft_width: float = 5.0
     segmentation_roi_margin_px: int = 10
-    adaptive_step_mm: float = 1.0     # fine surface band, включается явно
-    auto_refine_k_margin: float = 0.05  # общая low-confidence зона у порога K
-    auto_refine_max_blocks: int = 120   # latency guard для online auto-режима
-    adaptive_block_cells: int = 8     # coarse-ячеек на сторону sparse-блока
+    adaptive_step_mm: float = 1.0     # шаг локального уточнения поверхности
+    auto_refine_k_margin: float = 0.05  # зона неопределённости у порога K
+    auto_refine_max_blocks: int = 120   # ограничение задержки автоматического режима
+    adaptive_block_cells: int = 8     # грубых ячеек на сторону разреженного блока
     adaptive_max_blocks: int = 2500   # защита времени/памяти
     voxel_mm: float = 3.0            # воксель для анализа формы (диски/блобы)
     voxel_coarse_mm: float = 6.0    # воксель, если категория уже C по габаритам

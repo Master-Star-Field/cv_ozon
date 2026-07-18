@@ -1,0 +1,51 @@
+#VRML_SIM R2025a utf8
+
+PROTO Product [
+  field SFVec3f translation -2 0 -1
+  field SFRotation rotation 0 0 1 0
+  field SFString name "product"
+  field MFString visualUrl [ ]
+  # Физика намеренно использует примитив. Изображение может оставаться сколь
+  # угодно подробным, а ODE получает устойчивую редактируемую модель столкновений.
+  field SFVec3f collisionSize 0.2 0.2 0.2
+  field SFVec3f collisionCenter 0 0 0.1
+  field SFColor baseColor 0.18 0.42 0.78
+  field SFFloat roughness 0.55
+  field SFFloat metalness 0
+  field SFFloat mass 1
+] {
+  Solid {
+    translation IS translation
+    rotation IS rotation
+    children [
+      Shape {
+        appearance PBRAppearance {
+          baseColor IS baseColor
+          roughness IS roughness
+          metalness IS metalness
+        }
+        geometry Mesh {
+          url IS visualUrl
+        }
+      }
+    ]
+    name IS name
+    contactMaterial "product material"
+    boundingObject Pose {
+      translation IS collisionCenter
+      children [
+        Box {
+          size IS collisionSize
+        }
+      ]
+    }
+    physics Physics {
+      density -1
+      mass IS mass
+      damping Damping {
+        linear 0.05
+        angular 0.1
+      }
+    }
+  }
+}

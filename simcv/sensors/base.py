@@ -1,8 +1,8 @@
-"""Базовый интерфейс датчиков и типы показаний (Reading).
+"""Базовый интерфейс датчиков и типы показаний.
 
-Laser и legacy silhouette sensors считаются аналитически. Виртуальная
-``RGBCamera`` использует off-screen renderer, но наружу также отдаёт только
-показание датчика и калибровку; mesh/z-buffer не доступны реконструктору.
+Профилометр и эталонные силуэты тестбенча рассчитываются аналитически.
+Виртуальная ``RGBCamera`` использует внеэкранный рендер, но наружу отдаёт
+только показание и калибровку; меш и буфер глубины реконструктору недоступны.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import trimesh
 class WorldState:
     """Состояние мира в момент захвата.
 
-    mesh  : меш объекта В МИРОВЫХ координатах (уже сдвинут на текущее положение
+    mesh  : сетка объекта в мировых координатах (уже сдвинута на текущее положение
             на ленте). Датчики работают именно с ним.
     t     : время симуляции, с.
     speed : скорость ленты, мм/с.
@@ -36,33 +36,33 @@ class Reading(ABC):
 
 @dataclass
 class SilhouetteReading(Reading):
-    """Силуэт объекта с калиброванной камеры (для space carving)."""
+    """Силуэт объекта с калиброванной камеры для вырезания пространства."""
 
     kind = "silhouette"
     mask: np.ndarray                 # (H, W) bool — силуэт объекта
-    P: np.ndarray                    # (3, 4) матрица проекции world->pixel
-    K: np.ndarray                    # (3, 3) intrinsics
-    Rt: np.ndarray                   # (3, 4) extrinsics [R|t] world->cam
+    P: np.ndarray                    # (3, 4) проекция из мира в пиксели
+    K: np.ndarray                    # (3, 3) внутренние параметры
+    Rt: np.ndarray                   # (3, 4) внешние параметры [R|t]
     cam_position: np.ndarray         # (3,) позиция камеры в мире
     size: tuple[int, int]            # (W, H) в пикселях
     name: str = "camera"
-    # Мягкая foreground probability. Если None, реконструктор строит её из
-    # бинарной маски и signed distance. Граница объекта соответствует p=0.5.
+    # Мягкая вероятность товара. Если None, реконструктор строит её из
+    # бинарной маски и знакового расстояния. Граница соответствует p=0.5.
     foreground_probability: np.ndarray | None = None
     boundary_sigma_px: float = 1.0   # неопределённость сегментации, px
-    # Диагностика реального RGB->mask адаптера; fusion эти кадры не читает.
+    # Диагностика преобразования RGB в маску; реконструкция кадры не читает.
     source_rgb: np.ndarray | None = None
     background_rgb: np.ndarray | None = None
 
 
 @dataclass
 class RGBReading(Reading):
-    """Калиброванное RGB-изображение без foreground mask и depth."""
+    """Калиброванное RGB-изображение без маски товара и глубины."""
 
     kind = "rgb"
     rgb: np.ndarray                  # (H, W, 3) uint8
     K: np.ndarray                    # (3, 3) intrinsics
-    Rt: np.ndarray                   # (3, 4) world->camera
+    Rt: np.ndarray                   # (3, 4) из мира в камеру
     cam_position: np.ndarray         # (3,) мировые координаты, мм
     size: tuple[int, int]            # (W, H)
     name: str = "rgb_camera"
@@ -97,7 +97,7 @@ def build_default_rig(cameras_cfg, laser_cfg, noise_cfg,
                       ) -> list[Sensor]:
     """Собирает стандартный набор датчиков из конфигурации.
 
-    Возвращает список Sensor. Чтобы поменять состав (например, добавить/убрать
+    Возвращает список датчиков. Чтобы поменять состав (например, добавить/убрать
     камеру или заменить лазер), достаточно изменить эту функцию или собрать
     список датчиков вручную — остальной пайплайн не меняется.
     """
@@ -118,7 +118,7 @@ def build_rgb_rig(cameras_cfg, laser_cfg, noise_cfg,
                   image_width: int = 384,
                   laser_grid_step: float | tuple[float, float] | None = None
                   ) -> list[Sensor]:
-    """Текущие камеры как RGB sensors плюс тот же laser profiler."""
+    """Собрать RGB-камеры и верхний лазерный профилометр."""
     from .laser import LaserProfiler
     from .rgb import RGBCamera
 

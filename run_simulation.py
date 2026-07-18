@@ -38,7 +38,7 @@ def groundtruth_indent(text: str) -> str:
 
 
 def save_segmentation_debug(readings, stem: str):
-    """Сохранить RGB/background/mask overlay для RGB segmenter path."""
+    """Сохранить RGB, фон, маску и наложение для проверки сегментации."""
     import cv2
     import numpy as np
 
@@ -78,8 +78,6 @@ def main(argv=None):
         "--save-segmentation", action="store_true",
         help="сохранить RGB, empty-belt, mask и overlay в out/",
     )
-    ap.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
-                    default="new", help="расположение камер: old или new")
     ap.add_argument("--high-quality", action="store_true",
                     help="HQ: laser 0.5×0.2 мм, voxel 1.5 мм, камеры 2448 px")
     ap.add_argument(
@@ -87,19 +85,14 @@ def main(argv=None):
         help="surface refinement: off, auto у порога K, always для качества",
     )
     ap.add_argument(
-        "--camera-fusion", choices=("strict", "robust"),
-        default=config.RECON.camera_fusion_mode,
-        help="strict=min всех камер; robust=consensus с одним допустимым outlier",
-    )
-    ap.add_argument(
         "--pose", choices=[pose.name for pose in POSE_SUITE], default="natural",
         help="детерминированный поворот/сдвиг товара из pose benchmark",
     )
     ap.add_argument(
-        "--camera-input", choices=("masks", "rgb-segmented", "rgb-mvs"),
+        "--camera-input", choices=("masks", "rgb-segmented"),
         default="rgb-segmented",
-        help=("rgb-segmented: RGB→foreground без STL-mask; "
-              "masks: идеальный baseline; rgb-mvs: экспериментальный stereo"),
+        help=("rgb-segmented: сегментация RGB без STL-маски; "
+              "masks: идеальный эталон для тестов"),
     )
     args = ap.parse_args(argv)
 
@@ -109,10 +102,9 @@ def main(argv=None):
 
     mesh, recon, est, gt, readings = simulate_stl(
         stl_path, use_noise=not args.no_noise, seed=args.seed,
-        cameras=config.CAMERA_CONFIGS[args.camera_config],
+        cameras=config.CAMERAS,
         high_quality=args.high_quality,
         refinement=args.refinement,
-        camera_fusion=args.camera_fusion,
         pose=pose_by_name(args.pose),
         camera_input=args.camera_input,
     )
@@ -132,7 +124,7 @@ def main(argv=None):
         sp = pv.Plotter(off_screen=True, window_size=(1000, 700),
                         title="Конвейер")
         sc = scene_mod.SimulationScene(
-            sp, mesh, gt, est, cameras=config.CAMERA_CONFIGS[args.camera_config]
+            sp, mesh, gt, est, cameras=config.CAMERAS
         )
         scene_mod.animate(sc, off_screen=True, gif_path=str(gif), n_frames=60)
         # реконструкция с нескольких ракурсов
@@ -152,7 +144,7 @@ def main(argv=None):
 
     sp = pv.Plotter(window_size=(1100, 750), title="Конвейер — участок распознавания")
     sc = scene_mod.SimulationScene(
-        sp, mesh, gt, est, cameras=config.CAMERA_CONFIGS[args.camera_config]
+        sp, mesh, gt, est, cameras=config.CAMERAS
     )
     print("\nЗапускаю анимацию конвейера (~3 с). После проезда закройте окна PyVista, "
           "чтобы завершить программу.", flush=True)

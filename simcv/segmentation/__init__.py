@@ -1,4 +1,4 @@
-"""Class-agnostic RGB foreground extraction for the controlled conveyor cell."""
+"""Выделение произвольного товара на RGB-кадрах конвейерного участка."""
 
 from .background import BackgroundSegmenter
 

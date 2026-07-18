@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate RGB-derived masks against ideal masks, used only as ground truth."""
+"""Сравнить маски из RGB с идеальными масками, используемыми как эталон."""
 from __future__ import annotations
 
 import argparse
@@ -39,9 +39,9 @@ def main(argv=None):
         precisions = []
         recalls = []
         for predicted, target in zip(readings[:-1], ideal):
-            # Analytic legacy renderer uses image x/y axes opposite to the
-            # PyVista RGB convention; a 180° image rotation represents the
-            # same calibrated camera rays.
+            # Аналитический рендер силуэта использует оси изображения,
+            # противоположные соглашению PyVista. Поворот на 180° совмещает
+            # лучи одной и той же калиброванной камеры.
             target_mask = np.flip(target.mask, axis=(0, 1))
             intersection = np.count_nonzero(predicted.mask & target_mask)
             union = np.count_nonzero(predicted.mask | target_mask)

@@ -1,0 +1,464 @@
+{
+  "bottle": {
+    "source": "data/Stl/Бутылка.stl",
+    "bounds_m": [
+      [
+        -0.0456177,
+        -0.0456588,
+        0.0
+      ],
+      [
+        0.0456177,
+        0.0456588,
+        0.3049999
+      ]
+    ],
+    "dimensions_mm": [
+      91.235,
+      91.318,
+      305.0
+    ],
+    "stable_pose_probability": 0.041087,
+    "visual_faces": 6522,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.0912354,
+        0.0913176,
+        0.3049999
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.1525
+      ]
+    },
+    "slug": "bottle",
+    "mass_kg": 0.6,
+    "color": [
+      0.15,
+      0.42,
+      0.82
+    ]
+  },
+  "box_300_200_200": {
+    "source": "data/Stl/Короб 300х200х200.stl",
+    "bounds_m": [
+      [
+        -0.1505,
+        -0.1,
+        0.0
+      ],
+      [
+        0.1505,
+        0.1,
+        0.2005
+      ]
+    ],
+    "dimensions_mm": [
+      301.0,
+      200.0,
+      200.5
+    ],
+    "stable_pose_probability": 0.220252,
+    "visual_faces": 592,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.301,
+        0.2,
+        0.2005
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.10025
+      ]
+    },
+    "slug": "box_300_200_200",
+    "mass_kg": 2.0,
+    "color": [
+      0.62,
+      0.42,
+      0.2
+    ]
+  },
+  "box_400_400_300": {
+    "source": "data/Stl/Короб 400х400х300.stl",
+    "bounds_m": [
+      [
+        -0.2005,
+        -0.2,
+        0.0
+      ],
+      [
+        0.2005,
+        0.2,
+        0.3005
+      ]
+    ],
+    "dimensions_mm": [
+      401.0,
+      400.0,
+      300.5
+    ],
+    "stable_pose_probability": 0.246571,
+    "visual_faces": 536,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.401,
+        0.4,
+        0.3005
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.15025
+      ]
+    },
+    "slug": "box_400_400_300",
+    "mass_kg": 4.0,
+    "color": [
+      0.48,
+      0.3,
+      0.15
+    ]
+  },
+  "lunchbox": {
+    "source": "data/Stl/ЛанчБокс.stl",
+    "bounds_m": [
+      [
+        -0.1004976,
+        -0.0762002,
+        0.0
+      ],
+      [
+        0.1004976,
+        0.0762002,
+        0.0623
+      ]
+    ],
+    "dimensions_mm": [
+      200.995,
+      152.4,
+      62.3
+    ],
+    "stable_pose_probability": 0.388223,
+    "visual_faces": 11574,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.2009952,
+        0.1524004,
+        0.0623
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.03115
+      ]
+    },
+    "slug": "lunchbox",
+    "mass_kg": 0.8,
+    "color": [
+      0.2,
+      0.62,
+      0.42
+    ]
+  },
+  "bag": {
+    "source": "data/Stl/Мешок.stl",
+    "bounds_m": [
+      [
+        -0.0889809,
+        -0.0914468,
+        0.0
+      ],
+      [
+        0.0889809,
+        0.0914468,
+        0.198513
+      ]
+    ],
+    "dimensions_mm": [
+      177.962,
+      182.894,
+      198.513
+    ],
+    "stable_pose_probability": 0.185711,
+    "visual_faces": 21228,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.1779618,
+        0.1828936,
+        0.198513
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.0992565
+      ]
+    },
+    "slug": "bag",
+    "mass_kg": 2.0,
+    "color": [
+      0.68,
+      0.64,
+      0.52
+    ]
+  },
+  "detergent": {
+    "source": "data/Stl/Моющее средство.STL",
+    "bounds_m": [
+      [
+        -0.1318496,
+        -0.1497844,
+        0.0
+      ],
+      [
+        0.1318496,
+        0.1497844,
+        0.1777014
+      ]
+    ],
+    "dimensions_mm": [
+      263.699,
+      299.569,
+      177.701
+    ],
+    "stable_pose_probability": 0.194053,
+    "visual_faces": 72752,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.2636992,
+        0.2995688,
+        0.1777014
+      ],
+      "center_m": [
+        -0.0,
+        0.0,
+        0.0888507
+      ]
+    },
+    "slug": "detergent",
+    "mass_kg": 1.8,
+    "color": [
+      0.14,
+      0.5,
+      0.82
+    ]
+  },
+  "pouf": {
+    "source": "data/Stl/Пуфик.stl",
+    "bounds_m": [
+      [
+        -0.2444523,
+        -0.2444523,
+        0.0
+      ],
+      [
+        0.2444523,
+        0.2444523,
+        0.264
+      ]
+    ],
+    "dimensions_mm": [
+      488.905,
+      488.905,
+      264.0
+    ],
+    "stable_pose_probability": 0.271559,
+    "visual_faces": 12880,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.4889046,
+        0.4889046,
+        0.264
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.132
+      ]
+    },
+    "slug": "pouf",
+    "mass_kg": 5.0,
+    "color": [
+      0.52,
+      0.22,
+      0.55
+    ]
+  },
+  "handle": {
+    "source": "data/Stl/Ручка.stl",
+    "bounds_m": [
+      [
+        -0.0065674,
+        -0.0742299,
+        0.0
+      ],
+      [
+        0.0065674,
+        0.0742299,
+        0.0089992
+      ]
+    ],
+    "dimensions_mm": [
+      13.135,
+      148.46,
+      8.999
+    ],
+    "stable_pose_probability": 0.444581,
+    "visual_faces": 40926,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.0131347,
+        0.1484597,
+        0.0089992
+      ],
+      "center_m": [
+        0.0,
+        -0.0,
+        0.0044996
+      ]
+    },
+    "slug": "handle",
+    "mass_kg": 0.12,
+    "color": [
+      0.22,
+      0.24,
+      0.26
+    ]
+  },
+  "plate": {
+    "source": "data/Stl/Тарелка.stl",
+    "bounds_m": [
+      [
+        -0.1047555,
+        -0.1047184,
+        0.0
+      ],
+      [
+        0.1047555,
+        0.1047184,
+        0.0265267
+      ]
+    ],
+    "dimensions_mm": [
+      209.511,
+      209.437,
+      26.527
+    ],
+    "stable_pose_probability": 0.566088,
+    "visual_faces": 2504,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.209511,
+        0.2094368,
+        0.0265267
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.0132634
+      ]
+    },
+    "slug": "plate",
+    "mass_kg": 0.45,
+    "color": [
+      0.86,
+      0.86,
+      0.82
+    ]
+  },
+  "cylinder": {
+    "source": "data/Stl/Цилиндр.stl",
+    "bounds_m": [
+      [
+        -0.2175,
+        -0.025,
+        0.0
+      ],
+      [
+        0.2175,
+        0.025,
+        0.043
+      ]
+    ],
+    "dimensions_mm": [
+      435.0,
+      50.0,
+      43.0
+    ],
+    "stable_pose_probability": 0.245051,
+    "visual_faces": 2152,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.435,
+        0.05,
+        0.043
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.0215
+      ]
+    },
+    "slug": "cylinder",
+    "mass_kg": 4.0,
+    "color": [
+      0.76,
+      0.28,
+      0.16
+    ]
+  },
+  "helmet": {
+    "source": "data/Stl/Шлем.stl",
+    "bounds_m": [
+      [
+        -0.1397766,
+        -0.1781368,
+        0.0
+      ],
+      [
+        0.1397766,
+        0.1781368,
+        0.2970632
+      ]
+    ],
+    "dimensions_mm": [
+      279.553,
+      356.274,
+      297.063
+    ],
+    "stable_pose_probability": 0.13766,
+    "visual_faces": 55159,
+    "collision": {
+      "type": "Box",
+      "size_m": [
+        0.2795533,
+        0.3562737,
+        0.2970632
+      ],
+      "center_m": [
+        0.0,
+        0.0,
+        0.1485316
+      ]
+    },
+    "slug": "helmet",
+    "mass_kg": 1.2,
+    "color": [
+      0.9,
+      0.55,
+      0.1
+    ]
+  }
+}

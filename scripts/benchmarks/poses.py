@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""A/B Variant A на одинаковых объектах в нескольких 3D-позах."""
+"""Сравнение режимов на одинаковых объектах в нескольких трёхмерных позах."""
 from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 
-import cv2
 import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
@@ -18,9 +16,7 @@ from simcv.paths import DATA, OUT
 from simcv.pipeline import infer_readings
 from simcv.poses import POSE_SUITE, apply_pose, pose_by_name
 from simcv.segmentation import BackgroundSegmenter
-from simcv.sensors.base import (
-    SilhouetteReading, WorldState, build_default_rig, build_rgb_rig,
-)
+from simcv.sensors.base import WorldState, build_default_rig, build_rgb_rig
 
 
 def _finite_mean(values):
@@ -46,29 +42,11 @@ def _surface_metrics(mesh, recon, samples: int, seed: int):
     return float(accuracy.mean()), float(completeness.mean()), fscore
 
 
-def _erode_one_camera(readings, pixels: int):
-    if pixels <= 0:
-        return readings
-    result = list(readings)
-    for i, reading in enumerate(result):
-        if isinstance(reading, SilhouetteReading):
-            kernel = np.ones((2 * pixels + 1,) * 2, np.uint8)
-            mask = cv2.erode(reading.mask.astype(np.uint8), kernel) > 0
-            result[i] = replace(
-                reading, mask=mask, foreground_probability=None,
-                name=f"{reading.name}_eroded_{pixels}px",
-            )
-            break
-    return result
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Сравнить strict baseline и robust Variant A по pose suite"
+        description="Проверить реконструкцию в нескольких позах товара"
     )
     parser.add_argument("--data", type=Path, default=DATA)
-    parser.add_argument("--modes", nargs="+", choices=("strict", "robust"),
-                        default=("strict", "robust"))
     parser.add_argument(
         "--camera-input", choices=("masks", "rgb-segmented"),
         default="masks",
@@ -79,11 +57,9 @@ def main(argv=None) -> int:
                         default="auto")
     parser.add_argument("--samples", type=int, default=4_000)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--mask-erode-px", type=int, default=0,
-                        help="испортить одну маску для outlier stress test")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--csv", type=Path,
-                        default=OUT / "pose_variant_a.csv")
+                        default=OUT / "pose_benchmark.csv")
     args = parser.parse_args(argv)
 
     poses = [pose_by_name(name) for name in args.poses]
@@ -127,63 +103,55 @@ def main(argv=None) -> int:
                     segmenter.segment(frame, empty, heightmap)
                     for frame, empty in zip(rgb, backgrounds)
                 ] + [heightmap]
-            readings = _erode_one_camera(readings, args.mask_erode_px)
             truth = groundtruth.analyze_mesh(mesh.copy())
-            for mode in args.modes:
-                started = perf_counter()
-                recon, result = infer_readings(
-                    readings, refinement=args.refinement, camera_fusion=mode
-                )
-                elapsed = perf_counter() - started
-                accuracy, completeness, fscore = _surface_metrics(
-                    mesh, recon, args.samples, args.seed
-                )
-                same = result.decision.category == truth.decision.category
-                finite_u = recon.surface_uncertainty_mm[
-                    np.isfinite(recon.surface_uncertainty_mm)
-                ] if recon.surface_uncertainty_mm is not None else np.zeros(0)
-                row = {
-                    "object": path.stem,
-                    "pose": pose.name,
-                    "mode": mode,
-                    "mask_erode_px": args.mask_erode_px,
-                    "gt_category": truth.decision.category,
-                    "category": result.decision.category,
-                    "category_ok": int(same),
-                    "gt_dims": "/".join(f"{v:.1f}" for v in truth.decision.dims_sorted),
-                    "dims": "/".join(f"{v:.1f}" for v in result.decision.dims_sorted),
-                    "gt_K": truth.max_K,
-                    "K": result.max_K,
-                    "accuracy_mean_mm": accuracy,
-                    "completeness_mean_mm": completeness,
-                    "fscore_5mm": fscore,
-                    "uncertainty_mean_mm": (
-                        float(finite_u.mean()) if len(finite_u) else np.inf
-                    ),
-                    "runtime_s": elapsed,
-                    "refinement_status": recon.refinement_status,
-                    "adaptive_blocks": recon.adaptive_blocks,
-                }
-                rows.append(row)
-                print(
-                    f"{path.stem:18} {pose.name:14} {mode:6} "
-                    f"cat={result.decision.category}/{truth.decision.category} "
-                    f"{'OK' if same else 'MISS'} F5={fscore:.3f} "
-                    f"acc/comp={accuracy:.2f}/{completeness:.2f} "
-                    f"u={row['uncertainty_mean_mm']:.2f} "
-                    f"t={elapsed:.2f}s"
-                )
+            started = perf_counter()
+            recon, result = infer_readings(readings, refinement=args.refinement)
+            elapsed = perf_counter() - started
+            accuracy, completeness, fscore = _surface_metrics(
+                mesh, recon, args.samples, args.seed
+            )
+            same = result.decision.category == truth.decision.category
+            finite_u = recon.surface_uncertainty_mm[
+                np.isfinite(recon.surface_uncertainty_mm)
+            ] if recon.surface_uncertainty_mm is not None else np.zeros(0)
+            row = {
+                "object": path.stem,
+                "pose": pose.name,
+                "gt_category": truth.decision.category,
+                "category": result.decision.category,
+                "category_ok": int(same),
+                "gt_dims": "/".join(f"{v:.1f}" for v in truth.decision.dims_sorted),
+                "dims": "/".join(f"{v:.1f}" for v in result.decision.dims_sorted),
+                "gt_K": truth.max_K,
+                "K": result.max_K,
+                "accuracy_mean_mm": accuracy,
+                "completeness_mean_mm": completeness,
+                "fscore_5mm": fscore,
+                "uncertainty_mean_mm": (
+                    float(finite_u.mean()) if len(finite_u) else np.inf
+                ),
+                "runtime_s": elapsed,
+                "refinement_status": recon.refinement_status,
+                "adaptive_blocks": recon.adaptive_blocks,
+            }
+            rows.append(row)
+            print(
+                f"{path.stem:18} {pose.name:14} "
+                f"категория={result.decision.category}/{truth.decision.category} "
+                f"{'OK' if same else 'ОШИБКА'} F5={fscore:.3f} "
+                f"точность/полнота={accuracy:.2f}/{completeness:.2f} "
+                f"неопределённость={row['uncertainty_mean_mm']:.2f} "
+                f"время={elapsed:.2f} с"
+            )
 
-    print("\nSUMMARY")
-    for mode in args.modes:
-        selected = [row for row in rows if row["mode"] == mode]
-        print(
-            f"{mode:6}: categories={sum(r['category_ok'] for r in selected)}"
-            f"/{len(selected)} F5={np.mean([r['fscore_5mm'] for r in selected]):.3f} "
-            f"acc={_finite_mean([r['accuracy_mean_mm'] for r in selected]):.2f}mm "
-            f"comp={_finite_mean([r['completeness_mean_mm'] for r in selected]):.2f}mm "
-            f"runtime={np.mean([r['runtime_s'] for r in selected]):.2f}s"
-        )
+    print("\nИТОГ")
+    print(
+        f"категории={sum(r['category_ok'] for r in rows)}/{len(rows)} "
+        f"F5={np.mean([r['fscore_5mm'] for r in rows]):.3f} "
+        f"точность={_finite_mean([r['accuracy_mean_mm'] for r in rows]):.2f} мм "
+        f"полнота={_finite_mean([r['completeness_mean_mm'] for r in rows]):.2f} мм "
+        f"время={np.mean([r['runtime_s'] for r in rows]):.2f} с"
+    )
 
     args.csv.parent.mkdir(parents=True, exist_ok=True)
     with args.csv.open("w", newline="", encoding="utf-8") as stream:

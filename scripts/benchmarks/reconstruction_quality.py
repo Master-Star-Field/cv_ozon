@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Метрики качества поверхности sensor reconstruction относительно STL.
+"""Метрики качества реконструированной поверхности относительно STL.
 
 В отличие от validate_all.py не оценивает только категорию. Для одинакового
 числа случайных точек на STL и Marching Cubes поверхности считает две стороны
@@ -49,8 +49,8 @@ def evaluate(path, rig, voxel, samples, tolerances, seed, adaptive_step=None):
 
     truth_points = mesh.sample(samples)
     recon_points = surface.sample(samples)
-    # accuracy: насколько реконструкция близка к истинной поверхности;
-    # completeness: насколько истинная поверхность покрыта реконструкцией.
+    # Точность: насколько реконструкция близка к истинной поверхности.
+    # Полнота: насколько истинная поверхность покрыта реконструкцией.
     accuracy = cKDTree(truth_points).query(recon_points, workers=-1)[0]
     completeness = cKDTree(recon_points).query(truth_points, workers=-1)[0]
     row = {
@@ -80,22 +80,20 @@ def evaluate(path, rig, voxel, samples, tolerances, seed, adaptive_step=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default=str(DATA))
-    parser.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
-                        default="new")
     parser.add_argument("--voxel", type=float, default=3.0,
-                        help="единый voxel для всех объектов, без shortcut C")
+                        help="единый воксель для всех объектов, без пропуска категории C")
     parser.add_argument("--samples", type=int, default=20_000)
     parser.add_argument("--tolerances", type=float, nargs="+", default=[1, 2, 5])
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--noise", action="store_true")
     parser.add_argument("--adaptive-step", type=float,
-                        help="fine surface step, рекомендуется 1 мм")
+                        help="шаг уточнения поверхности, рекомендуется 1 мм")
     parser.add_argument("--csv", type=Path)
     args = parser.parse_args()
 
     config.NOISE.enable = args.noise
     rig = build_default_rig(
-        config.CAMERA_CONFIGS[args.camera_config], config.LASER, config.NOISE,
+        config.CAMERAS, config.LASER, config.NOISE,
         carve_width=config.RECON.carve_width,
     )
     data = Path(args.data)

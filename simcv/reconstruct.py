@@ -1,7 +1,7 @@
-"""Реконструкция объёма объекта из показаний датчиков (visual hull).
+"""Реконструкция объёма объекта в виде визуальной оболочки.
 
-Слияние:
-  * силуэты камер  -> space carving (боковая огибающая),
+Объединение измерений:
+  * силуэты камер  -> вырезание свободного пространства (боковая огибающая),
   * карта высот лазера -> ограничение сверху (точная верхняя поверхность).
 
 Результат — воксельная заполненность + облако точек «оценённого» объекта,
@@ -23,8 +23,8 @@ from .reconstruction import (
 from .sensors.base import HeightmapReading, Reading, SilhouetteReading
 
 
-# Семантика evidence grid. Камера внутри силуэта не измеряет глубину, поэтому
-# внутренность visual hull является UNKNOWN, а не непосредственно OCCUPIED.
+# Семантика сетки свидетельств. Камера внутри силуэта не измеряет глубину,
+# поэтому внутренность оболочки неизвестна, а не непосредственно занята.
 FREE = np.uint8(0)
 UNKNOWN = np.uint8(1)
 OCCUPIED = np.uint8(2)
@@ -41,23 +41,20 @@ class Reconstruction:
     surface_faces: np.ndarray | None = None    # (F,3) треугольники поверхности
     surface_confidence: np.ndarray | None = None  # (S,) уверенность [0,1]
     surface_uncertainty_mm: np.ndarray | None = None  # (S,) ожидаемая ошибка, мм
-    surface_source: np.ndarray | None = None      # 0 envelope, 1 camera, 2 laser, 3 both
+    surface_source: np.ndarray | None = None      # 0 оболочка, 1 камера, 2 лазер, 3 оба
     measured_points: np.ndarray | None = None     # прямые XYZ-точки лазера
-    field: np.ndarray | None = None             # signed fusion field
-    log_odds: np.ndarray | None = None          # silhouette occupancy evidence
-    camera_support: np.ndarray | None = None    # число камер, не противоречащих voxel
+    field: np.ndarray | None = None             # знаковое объединённое поле
+    log_odds: np.ndarray | None = None          # свидетельства заполненности силуэтов
+    camera_support: np.ndarray | None = None    # число камер без противоречия вокселю
     camera_boundary_support: np.ndarray | None = None  # близость к границе силуэта
-    free_evidence: np.ndarray | None = None     # число камер, доказавших free
-    laser_support: np.ndarray | None = None     # voxel в узкой полосе laser surface
+    free_evidence: np.ndarray | None = None     # число камер, доказавших пустоту
+    laser_support: np.ndarray | None = None     # воксель у поверхности лазера
     state: np.ndarray | None = None             # FREE / UNKNOWN / OCCUPIED
-    uncertainty_mm: np.ndarray | None = None    # metric uncertainty coarse field
-    camera_fusion_mode: str = "strict"
-    camera_consensus_vetoes: int = 1
+    uncertainty_mm: np.ndarray | None = None    # метрическая ошибка грубого поля
     calibration_uncertainty_mm: float = 0.5
-    camera_outlier_sigma: float = 3.0
-    adaptive_step: float | None = None           # fine surface step, мм
-    adaptive_blocks: int = 0                     # число уточнённых sparse-блоков
-    refinement_status: str = "not_requested"    # applied / skipped_* / failed
+    adaptive_step: float | None = None           # шаг уточнения поверхности, мм
+    adaptive_blocks: int = 0                     # число уточнённых разреженных блоков
+    refinement_status: str = "not_requested"    # машинный код состояния уточнения
 
     @property
     def dims(self) -> np.ndarray:
@@ -75,7 +72,7 @@ def _split(readings: list[Reading]):
 def _signed_silhouettes(
     silhouettes: list[SilhouetteReading],
 ) -> list[tuple[SilhouetteReading, np.ndarray, np.ndarray, np.ndarray]]:
-    """Преобразовать soft/binary маски камер в signed pixel fields."""
+    """Преобразовать мягкие или бинарные маски в знаковые пиксельные поля."""
     import cv2
 
     result = []
@@ -87,8 +84,8 @@ def _signed_silhouettes(
             )
             if probability.shape != reading.mask.shape:
                 raise ValueError(
-                    f"Probability shape {probability.shape} != mask "
-                    f"{reading.mask.shape} для {reading.name}"
+                    f"Размер вероятности {probability.shape} не равен размеру "
+                    f"маски {reading.mask.shape} для {reading.name}"
                 )
             sdf = float(reading.boundary_sigma_px) * np.log(
                 probability / (1.0 - probability)
@@ -111,7 +108,7 @@ def _signed_silhouettes(
 
 
 def _update_surface_metadata(recon: Reconstruction) -> None:
-    """Привязать вершины поверхности к evidence грубой сетки."""
+    """Привязать вершины поверхности к свидетельствам грубой сетки."""
     points = recon.surface_points
     if points is None or not len(points) or recon.field is None:
         recon.surface_confidence = np.zeros(0, dtype=float)
@@ -154,10 +151,7 @@ def visual_hull(
     adaptive_step: float | None = None,
     adaptive_block_cells: int = 8,
     adaptive_max_blocks: int = 2500,
-    camera_fusion_mode: str = "strict",
-    camera_consensus_vetoes: int = 1,
     calibration_uncertainty_mm: float = 0.5,
-    camera_outlier_sigma: float = 3.0,
 ) -> Reconstruction:
     sils, hms = _split(readings)
     if not hms:
@@ -192,24 +186,24 @@ def visual_hull(
 
     # Единственные непосредственно измеренные XYZ-точки текущего набора
     # датчиков — верхняя поверхность лазера. Силуэты задают луч/касательную,
-    # но не depth, поэтому в measured_points они не добавляются.
+    # но не глубину, поэтому в measured_points они не добавляются.
     MY, MX = np.meshgrid(ys, xs, indexing="ij")
     measured_points = np.column_stack((MX[valid], MY[valid], H[valid]))
 
-    # extrusion под верхней поверхностью: occ[x,y,z] = z <= Htop(x,y)
+    # Экструзия под верхней поверхностью: occ[x,y,z] = z <= Htop(x,y).
     occ = np.zeros((nx, ny, nz), dtype=bool)
     Z3 = gz[None, None, :]
     top = Htop_f.T[:, :, None]                             # (nx, ny, 1)
     fp = footprint.T[:, :, None]                           # (nx, ny, 1)
     occ = fp & (Z3 <= top + voxel)
 
-    # Signed-distance поля силуэтов: положительно внутри, отрицательно снаружи.
-    # В отличие от бинарного carving они сохраняют расстояние до границы и
+    # Поля знакового расстояния: положительно внутри, отрицательно снаружи.
+    # В отличие от бинарного вырезания они сохраняют расстояние до границы и
     # позволяют Marching Cubes найти поверхность между центрами вокселей.
     signed_sils = _signed_silhouettes(sils)
 
-    # space carving силуэтами камер — только по УЖЕ занятым вокселям (экономия
-    # памяти и времени: проецируем не всю сетку, а лишь кандидатов из extrusion).
+    # Вырезаем пространство только среди кандидатов под верхней поверхностью,
+    # чтобы не проецировать всю сетку.
     if sils:
         idx = np.argwhere(occ)  # (M, 3) индексы i,j,k занятых вокселей
         if len(idx):
@@ -225,8 +219,7 @@ def visual_hull(
                 )
             )
             fusion, camera_uncertainty = aggregate_camera_fields(
-                values, camera_uncertainties, camera_fusion_mode,
-                camera_consensus_vetoes, outlier_sigma=camera_outlier_sigma,
+                values, camera_uncertainties,
             )
             tolerance_mm = metric_per_px * float(silhouette_tolerance_px)
             contradicted = in_view & (values < -tolerance_mm)
@@ -236,21 +229,17 @@ def visual_hull(
             boundary_support = (
                 in_view & (np.abs(values) <= voxel)
             ).sum(axis=0).astype(np.uint8)
-            required_vetoes = (
-                1 if camera_fusion_mode == "strict"
-                else max(1, int(camera_consensus_vetoes))
-            )
-            keep &= free < required_vetoes
+            keep &= free < 1
 
             laser_margin = (top - Z3).astype(np.float32)
             ii, jj, kk = idx[:, 0], idx[:, 1], idx[:, 2]
             laser_near = np.abs(laser_margin[ii, jj, kk]) <= voxel
 
-            # Evidence semantics:
-            #   FREE     — strict: один camera veto; robust: согласованный veto;
+            # Состояния свидетельств:
+            #   FREE     — точка исключена камерой;
             #   OCCUPIED — непосредственно наблюдаемая полоса лазера или
             #              касательная граница хотя бы одного силуэта;
-            #   UNKNOWN  — допустимая внутренность visual hull без depth.
+            #   UNKNOWN  — допустимая внутренность оболочки без глубины.
             state_grid = np.full(occ.shape, FREE, dtype=np.uint8)
             candidate_state = np.full(len(idx), FREE, dtype=np.uint8)
             candidate_state[keep] = UNKNOWN
@@ -259,7 +248,7 @@ def visual_hull(
             state_grid[ii, jj, kk] = candidate_state
 
             # Для совместимости occ остаётся консервативной заполненной
-            # гипотезой visual hull: UNKNOWN включается, но теперь не теряется
+            # гипотезой визуальной оболочки: UNKNOWN включается, но отдельно
             # его отличие от непосредственно наблюдаемой поверхности.
             occ = state_grid != FREE
 
@@ -279,8 +268,8 @@ def visual_hull(
             camera_boundary_grid = np.zeros(occ.shape, dtype=np.uint8)
             free_evidence_grid = np.zeros(occ.shape, dtype=np.uint8)
             laser_support_grid = np.zeros(occ.shape, dtype=bool)
-            # Inside силуэта не является occupied evidence. Положительный
-            # log-odds появляется только у измеренной поверхности.
+            # Внутренность силуэта не подтверждает занятость. Положительное
+            # диагностическое свидетельство появляется только у поверхности.
             logodds = (-4.0 * free + boundary_support + 2.0 * laser_near)
             log_odds_grid[ii, jj, kk] = np.clip(logodds, -10.0, 10.0)
             camera_support_grid[ii, jj, kk] = support
@@ -333,10 +322,7 @@ def visual_hull(
             if adaptive_step is not None and 0.0 < adaptive_step < voxel:
                 evaluator = lambda query: sample_sensor_field(
                     query, signed_sils, interp, outside_value=voxel,
-                    camera_fusion_mode=camera_fusion_mode,
-                    camera_consensus_vetoes=camera_consensus_vetoes,
                     calibration_uncertainty_mm=calibration_uncertainty_mm,
-                    camera_outlier_sigma=camera_outlier_sigma,
                 )
                 refined = adaptive_marching_cubes(
                     field,
@@ -395,10 +381,7 @@ def visual_hull(
         free_evidence=free_evidence_grid, laser_support=laser_support_grid,
         state=state_grid,
         uncertainty_mm=uncertainty_grid,
-        camera_fusion_mode=camera_fusion_mode,
-        camera_consensus_vetoes=int(camera_consensus_vetoes),
         calibration_uncertainty_mm=float(calibration_uncertainty_mm),
-        camera_outlier_sigma=float(camera_outlier_sigma),
         adaptive_step=(float(adaptive_step) if adaptive_step else None),
         adaptive_blocks=adaptive_blocks,
         refinement_status=refinement_status,
@@ -414,10 +397,10 @@ def refine_surface(
     block_cells: int = 8,
     max_blocks: int = 2500,
 ) -> Reconstruction:
-    """Локально уточнить поверхность, повторно используя coarse-реконструкцию.
+    """Локально уточнить поверхность по уже построенной грубой сетке.
 
-    Объём, evidence и облако центров вокселей не строятся заново. Меняются
-    только surface mesh, нормали и их metadata.
+    Объём, свидетельства и облако центров вокселей не строятся заново. Меняются
+    только сетка поверхности, нормали и их диагностические данные.
     """
     if recon.field is None or not (0.0 < step < recon.voxel):
         return recon
@@ -434,10 +417,7 @@ def refine_surface(
     signed = _signed_silhouettes(silhouettes)
     evaluator = lambda points: sample_sensor_field(
         points, signed, interpolator, outside_value=recon.voxel,
-        camera_fusion_mode=recon.camera_fusion_mode,
-        camera_consensus_vetoes=recon.camera_consensus_vetoes,
         calibration_uncertainty_mm=recon.calibration_uncertainty_mm,
-        camera_outlier_sigma=recon.camera_outlier_sigma,
     )
     points, faces, normals, blocks = adaptive_marching_cubes(
         recon.field,

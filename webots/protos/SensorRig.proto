@@ -1,0 +1,167 @@
+#VRML_SIM R2025a utf8
+
+# Пять RGB-камер с параметрами Basler и верхний однострочный профилометр.
+#
+# У каждого датчика есть открытые поля положения и поворота крепления. Их можно
+# редактировать численно в экземпляре SensorRig. Для настройки мышью раскройте
+# PROTO в базовые узлы калибровочного мира и двигайте узлы Pose с суффиксом
+# *_MOUNT. Камеры и лидар смотрят вдоль локальной оси +X крепления.
+
+PROTO SensorRig [
+  field SFVec3f translation 0 0 0
+  field SFString name "recognition sensor rig"
+  field SFString controller "reconstruction_controller"
+  field SFInt32 cameraWidth 612
+  field SFInt32 cameraHeight 512
+  # Шум создаётся один раз моделями датчиков Webots. Адаптер Python не добавляет
+  # к этим показаниям повторное случайное возмущение.
+  field SFFloat cameraNoise 0.0078
+  field SFFloat laserNoise 0.0000294118
+  field SFVec3f camLeftTranslation 0 -0.45 0.1025333333
+  # Откалиброванные в интерфейсе неперевёрнутые виды. Оптическое направление
+  # камеры совпадает с локальной осью +X; повороты вокруг мировой Z направляют
+  # камеры в центр измерения и сохраняют мировую +Z верхом изображения.
+  field SFRotation camLeftRotation 0 0 1 1.5707963268
+  field SFFloat camLeftFieldOfView 0.9713571585
+  field SFVec3f camRightTranslation 0 0.45 0.1025333333
+  field SFRotation camRightRotation 0 0 1 -1.5707963268
+  field SFFloat camRightFieldOfView 0.9713571585
+  field SFVec3f camTopTranslation 0 0 1
+  field SFRotation camTopRotation 0 1 0 1.5708
+  field SFFloat camTopFieldOfView 0.9713571585
+  field SFVec3f camFrontLeftTranslation 0.45 -0.45 0.1025333333
+  field SFRotation camFrontLeftRotation 0 0 1 2.3561944902
+  field SFFloat camFrontLeftFieldOfView 0.9713571585
+  field SFVec3f camFrontRightTranslation 0.45 0.45 0.1025333333
+  field SFRotation camFrontRightRotation 0 0 1 -2.3561944902
+  field SFFloat camFrontRightFieldOfView 0.9713571585
+  field SFVec3f laserTranslation 0 0 5
+  field SFRotation laserRotation 0 1 0 1.5707963268
+  field SFInt32 laserHorizontalResolution 3001
+  field SFFloat laserFieldOfView 0.1114915092
+  field SFFloat laserMinRange 4.4
+  field SFFloat laserMaxRange 5.1
+] {
+  Robot {
+    translation IS translation
+    children [
+      DEF CAM_LEFT_MOUNT Pose {
+        translation IS camLeftTranslation
+        rotation IS camLeftRotation
+        children [
+          DEF CAM_LEFT Camera {
+            name "cam_left"
+            fieldOfView IS camLeftFieldOfView
+            width IS cameraWidth
+            height IS cameraHeight
+            near 0.01
+            exposure 1
+            noise IS cameraNoise
+            motionBlur 0
+          }
+
+        ]
+      }
+      DEF CAM_RIGHT_MOUNT Pose {
+        translation IS camRightTranslation
+        rotation IS camRightRotation
+        children [
+          DEF CAM_RIGHT Camera {
+            name "cam_right"
+            fieldOfView IS camRightFieldOfView
+            width IS cameraWidth
+            height IS cameraHeight
+            near 0.01
+            exposure 1
+            noise IS cameraNoise
+            motionBlur 0
+          }
+        ]
+      }
+      DEF CAM_TOP_MOUNT Pose {
+        translation IS camTopTranslation
+        rotation IS camTopRotation
+        children [
+          DEF CAM_TOP Camera {
+            name "cam_top"
+            fieldOfView IS camTopFieldOfView
+            width IS cameraWidth
+            height IS cameraHeight
+            near 0.01
+            exposure 1
+            noise IS cameraNoise
+            motionBlur 0
+          }
+        ]
+      }
+      DEF CAM_FRONT_LEFT_45_MOUNT Pose {
+        translation IS camFrontLeftTranslation
+        rotation IS camFrontLeftRotation
+        children [
+          DEF CAM_FRONT_LEFT_45 Camera {
+            name "cam_front_left_45"
+            fieldOfView IS camFrontLeftFieldOfView
+            width IS cameraWidth
+            height IS cameraHeight
+            near 0.01
+            exposure 1
+            noise IS cameraNoise
+            motionBlur 0
+          }
+        ]
+      }
+      DEF CAM_FRONT_RIGHT_45_MOUNT Pose {
+        translation IS camFrontRightTranslation
+        rotation IS camFrontRightRotation
+        children [
+          DEF CAM_FRONT_RIGHT_45 Camera {
+            name "cam_front_right_45"
+            fieldOfView IS camFrontRightFieldOfView
+            width IS cameraWidth
+            height IS cameraHeight
+            near 0.01
+            exposure 1
+            noise IS cameraNoise
+            motionBlur 0
+          }
+        ]
+      }
+      # Один слой лидара образует поперечный веер линейного профилометра:
+      # тысячи лучей покрывают мировую ось Y, а лента создаёт развёртку по X.
+      DEF LASER_MOUNT Pose {
+        translation IS laserTranslation
+        rotation IS laserRotation
+        children [
+          DEF LASER_PROFILE Lidar {
+            name "laser_profile"
+            horizontalResolution IS laserHorizontalResolution
+            fieldOfView IS laserFieldOfView
+            verticalFieldOfView 0.0001
+            numberOfLayers 1
+            near IS laserMinRange
+            minRange IS laserMinRange
+            maxRange IS laserMaxRange
+            type "fixed"
+            projection "cylindrical"
+            resolution 0.0001
+            noise IS laserNoise
+          }
+        ]
+      }
+      Display {
+        name "laser_display"
+        width 640
+        height 240
+      }
+      Display {
+        name "result_display"
+        width 480
+        height 190
+      }
+    ]
+    name IS name
+    controller IS controller
+    supervisor TRUE
+    synchronization TRUE
+  }
+}

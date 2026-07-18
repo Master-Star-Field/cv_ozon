@@ -1,20 +1,27 @@
-# Ядро вычислений
-numpy>=1.24
-scipy>=1.10
-matplotlib>=3.7
+# Полный рабочий набор и средства разработки для Python 3.11-3.13.
+# Python 3.14 пока не целевой: готовые двоичные пакеты могут отставать.
+# Webots в pip не ставится: приложение Webots даёт модуль `controller`.
+# Скрипт `scripts/webots/configure_python.py` привязывает Webots к этому окружению.
 
-# Геометрия / меши
-trimesh>=4.0
-shapely>=2.0
-rtree>=1.0            # ускоряет пространственные запросы trimesh
-networkx>=3.0         # нужен trimesh для операций с графами сечений
+# Численные методы
+numpy>=2.0,<3
+scipy>=1.13,<2
 
-# 3-D среда / рендер
-pyvista>=0.43
+# Компьютерное зрение, сегментация и построение поверхности
+opencv-python>=4.10,<6
+scikit-image>=0.24,<1
 
-# CV / surface extraction
-opencv-python>=4.8
-scikit-image>=0.23       # Marching Cubes для sub-voxel surface cloud
+# Меши, геометрия STL/STEP и двумерные сечения
+trimesh>=4.4,<5
+shapely>=2.0,<3
+rtree>=1.3,<2
+networkx>=3.3,<4
 
-# Тесты
-pytest>=8.0
+# Оконная и внеэкранная визуализация, сохранение кадров
+matplotlib>=3.8,<4
+pyvista>=0.44,<1
+vtk>=9.3,<10
+Pillow>=10,<13
+
+# Проверки проекта
+pytest>=8,<10

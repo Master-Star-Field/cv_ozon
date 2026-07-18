@@ -1,24 +1,27 @@
-# --- Python / env ---
+# --- Python и виртуальное окружение ---
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
 
-# --- Third-party cloned code (fetched separately, not authored here) ---
-DSINE/
-
-# --- Agent working notes (internal task-analysis docs, not part of the submission) ---
+# --- Внутренние рабочие заметки, не входящие в проект ---
 AGENT.md
 docs/agent/
 
-# --- Task statement / organizer Q&A (requirements, not our deliverable) ---
+# --- Исходная постановка и ответы организаторов ---
 docs/*.pdf
 QA.txt
 
-# --- Generated example outputs: keep one curated sample in examples/, ignore the rest of out/ ---
+# --- Сгенерированные результаты; отобранный пример хранится в examples/ ---
 out/
 
-# --- Generated local diagnostics ---
+# --- Локальная диагностика ---
 *.prof
 *.trace
+
+# --- Локальное состояние Webots ---
+# runtime.ini содержит абсолютный путь к .venv и создаётся configure_python.py.
+webots/controllers/*/runtime.ini
+webots/worlds/.*.wbproj
+webots/worlds/.*.jpg

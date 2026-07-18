@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Brute-force поиск круглых сечений в STL перебором ориентаций (задача 2).
+"""Полный перебор ориентаций для поиска круглых сечений STL.
 
 Идея: критерий «круг в ЛЮБОМ сечении» проверяется не только вдоль трёх главных
 осей (как в `analyze_stl.py`), а перебором ориентаций секущей плоскости по двум
@@ -274,7 +274,7 @@ def analyze(mesh, step_deg: float = 15.0, n_offsets_coarse: int = 7,
 
 
 def _section_polygon(mesh, center, hit: SweepHit):
-    """Пере-нарезает меш на лучшей ориентации/offset -> shapely-полигон сечения."""
+    """Повторно разрезать меш в лучшей ориентации и вернуть полигон сечения."""
     n = np.asarray(hit.normal, float)
     try:
         secs = mesh.section_multiplane(plane_origin=np.asarray(center, float),
@@ -324,7 +324,7 @@ def save_section_png(mesh, center, hit: SweepHit, path: Path, title: str) -> Non
 
 
 def save_context_png(mesh, hit: SweepHit, center, path: Path) -> bool:
-    """3D-рендер меша с секущей плоскостью (pyvista offscreen)."""
+    """Внеэкранный трёхмерный рендер меша с секущей плоскостью."""
     try:
         import pyvista as pv
         n = np.asarray(hit.normal, float)

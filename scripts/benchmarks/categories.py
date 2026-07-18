@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Батч-валидация: сенсорный пайплайн против эталона на всём тестовом наборе.
+"""Пакетная проверка: датчики против эталона на всём тестовом наборе.
 
 Сводит таблицу «оценка ↔ эталон» по 11 объектам и печатает метрику
 корректности маршрутизации (доля совпавших категорий).
@@ -16,17 +16,13 @@ from simcv.pipeline import simulate_stl
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Проверить категории sensor pipeline на всех STL"
+        description="Проверить категории рабочего тракта на всех STL"
     )
     parser.add_argument("--refinement", choices=("off", "auto", "always"),
                         default="auto")
     parser.add_argument("--no-noise", action="store_true")
-    parser.add_argument("--camera-config", choices=sorted(config.CAMERA_CONFIGS),
-                        default="new")
-    parser.add_argument("--camera-fusion", choices=("strict", "robust"),
-                        default=config.RECON.camera_fusion_mode)
     parser.add_argument(
-        "--camera-input", choices=("rgb-segmented", "masks", "rgb-mvs"),
+        "--camera-input", choices=("rgb-segmented", "masks"),
         default="rgb-segmented",
     )
     args = parser.parse_args(argv)
@@ -41,9 +37,8 @@ def main(argv=None) -> int:
             f,
             use_noise=not args.no_noise,
             seed=0,
-            cameras=config.CAMERA_CONFIGS[args.camera_config],
+            cameras=config.CAMERAS,
             refinement=args.refinement,
-            camera_fusion=args.camera_fusion,
             camera_input=args.camera_input,
         )
         g, e = gt.decision.dims_sorted, est.decision.dims_sorted
@@ -55,7 +50,7 @@ def main(argv=None) -> int:
         print(f"{f.stem:18} {gd:15} {ed:15} "
               f"{gt.max_K:5.2f} {est.max_K:5.2f} "
               f"{gt.decision.category:>3} {est.decision.category:>3}  "
-              f"{'OK' if same else 'MISMATCH'}")
+              f"{'ДА' if same else 'ОШИБКА'}")
     mean_err = np.mean(dim_err, axis=0)
     print("-" * 74)
     print(f"Совпадений категории: {ok}/{len(files)} "

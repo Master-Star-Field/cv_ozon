@@ -1,12 +1,12 @@
-"""Камера как датчик силуэта (для visual hull / space carving).
+"""Эталонный датчик силуэта для проверки визуальной оболочки.
 
-Пинхол-модель с реальными intrinsics (см. config.CameraConfig). Силуэт
+Модель камеры-обскуры с реальными внутренними параметрами (см. `CameraConfig`). Силуэт
 считается аналитически — растеризацией спроецированных треугольников меша, без
 OpenGL. Для реконструкции силуэт достаточно снимать в пониженном разрешении
-(carve_width), что многократно ускоряет и проекцию, и space carving.
+(параметр `carve_width`), что многократно ускоряет проекцию и вырезание пространства.
 
-Замена на RGB-датчик: достаточно другого способа получить mask (например,
-цветовая сегментация) — тип показания (SilhouetteReading) и интерфейс те же.
+Замена на RGB-датчик: достаточно другого способа получить маску (например,
+цветовой сегментацией) — тип показания `SilhouetteReading` и интерфейс те же.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from .base import Sensor, SilhouetteReading, WorldState
 def look_at_extrinsics(
     position, target, up=(0.0, 0.0, 1.0)
 ) -> np.ndarray:
-    """Матрица [R|t] world->camera (конвенция OpenCV: +z вдоль оптической оси)."""
+    """Матрица [R|t] из мировой системы в систему камеры OpenCV."""
     pos = np.asarray(position, float)
     tgt = np.asarray(target, float)
     up = np.asarray(up, float)
@@ -34,7 +34,7 @@ def look_at_extrinsics(
         nx = np.linalg.norm(x)
     x /= nx
     y = np.cross(z, x)
-    R = np.stack([x, y, z], axis=0)      # world->cam
+    R = np.stack([x, y, z], axis=0)      # из мира в камеру
     t = -R @ pos
     return np.concatenate([R, t[:, None]], axis=1)
 
@@ -48,7 +48,7 @@ class DepthCamera(Sensor):
         self.scale = carve_width / cfg.width_px
         self.W = int(round(cfg.width_px * self.scale))
         self.H = int(round(cfg.height_px * self.scale))
-        # intrinsics в пониженном разрешении
+        # Внутренние параметры в пониженном разрешении.
         K = cfg.K.copy()
         K[0, 0] *= self.scale
         K[1, 1] *= self.scale
@@ -74,16 +74,16 @@ class DepthCamera(Sensor):
 
         faces = mesh.faces
         # Бинарная проекция непрозрачной поверхности — объединение проекций ВСЕХ
-        # треугольников перед камерой. Back-face culling здесь некорректен:
-        # полноценного z-buffer нет, а нормали импортированных STL могут иметь
+        # треугольников перед камерой. Отсечение обратных граней здесь неверно:
+        # полноценного буфера глубины нет, а нормали импортированных STL могут иметь
         # разную ориентацию. Из-за этого прежний код создавал сотни ложных дыр
-        # в силуэтах коробов/бутылок и затем вырезал их из visual hull.
+        # в силуэтах коробов и бутылок и затем вырезал их из оболочки.
         in_front = zc > 1e-6
         good = in_front[faces].all(axis=1)
         tris = uv[faces[good]]  # (M,3,2)
         if len(tris):
             # Один fillPoly со множеством перекрывающихся треугольников может
-            # использовать even-odd семантику сложного контура и создавать
+            # использовать правило чётности сложного контура и создавать
             # ложные дырки. Каждый треугольник явно объединяем с маской.
             for tri in np.round(tris).astype(np.int32):
                 cv2.fillConvexPoly(mask, tri, color=1)
@@ -94,9 +94,9 @@ class DepthCamera(Sensor):
             if d > 0:
                 mask = cv2.dilate(mask, np.ones((d, d), np.uint8))
 
-        # Вероятностный foreground с p=0.5 на границе. Для синтетического
+        # Вероятность товара с p=0.5 на границе. Для синтетического
         # сенсора он выводится из геометрического силуэта; реальный адаптер
-        # может передать сюда probability сегментатора/background subtraction.
+        # может передать сюда вероятность от сегментации по фону.
         sigma_px = max(
             float(getattr(self.noise, "silhouette_soft_sigma_px", 1.0)), 1e-3
         )

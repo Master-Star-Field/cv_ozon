@@ -1,4 +1,4 @@
-"""Детерминированные позы товара для проверки pose robustness."""
+"""Детерминированные позы товара для проверки устойчивости к поворотам."""
 from __future__ import annotations
 
 from dataclasses import dataclass

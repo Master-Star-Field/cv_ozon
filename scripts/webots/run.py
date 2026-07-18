@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Открыть подготовленный мир с товаром в Webots R2025a."""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from configure_python import configure
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PRODUCTS = (
+    "bottle", "box_300_200_200", "box_400_400_300", "lunchbox",
+    "bag", "detergent", "pouf", "handle", "plate", "cylinder", "helmet",
+)
+
+
+def find_webots() -> str:
+    command = shutil.which("webots")
+    if command:
+        return command
+    mac = Path("/Applications/Webots.app/Contents/MacOS/webots")
+    if mac.exists():
+        return str(mac)
+    raise FileNotFoundError(
+        "Webots не найден. Установите R2025a или добавьте webots в PATH."
+    )
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--product", choices=PRODUCTS, default="cylinder")
+    parser.add_argument(
+        "--rig-editor", action="store_true",
+        help="открыть отдельный мир ручной настройки SensorRig",
+    )
+    parser.add_argument("--fast", action="store_true", help="Webots fast mode")
+    parser.add_argument("--batch", action="store_true", help="скрыть GUI controls")
+    parser.add_argument(
+        "--stdio", action="store_true", help="печатать stdout/stderr Webots"
+    )
+    args = parser.parse_args(argv)
+    configure()
+    if args.rig_editor:
+        world = ROOT / "webots" / "worlds" / "sensor_rig_calibration.wbt"
+    else:
+        world = ROOT / "webots" / "worlds" / f"conveyor_{args.product}.wbt"
+    if not world.exists():
+        subprocess.run(
+            [str(ROOT / ".venv" / "bin" / "python"),
+             str(ROOT / "scripts" / "webots" / "prepare_assets.py")],
+            check=True,
+            cwd=ROOT,
+        )
+    command = [find_webots()]
+    if args.batch:
+        command.append("--batch")
+    if args.fast:
+        command.append("--mode=fast")
+    if args.stdio:
+        command.extend(("--stdout", "--stderr"))
+    command.append(str(world))
+    environment = os.environ.copy()
+    environment["PATH"] = (
+        str(ROOT / ".venv" / "bin") + os.pathsep + environment.get("PATH", "")
+    )
+    environment["PYTHONPATH"] = (
+        str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
+    )
+    return subprocess.run(
+        command, cwd=ROOT, env=environment, check=False
+    ).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,89 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/conveyors/protos/ConveyorBelt.proto"
+EXTERNPROTO "../protos/SensorRig.proto"
+EXTERNPROTO "../protos/Product.proto"
+
+WorldInfo {
+  title "Ozon reconstruction conveyor: detergent"
+  basicTimeStep 1
+  coordinateSystem "ENU"
+  randomSeed 20250717
+  contactProperties [
+    ContactProperties {
+      material1 "default"
+      material2 "product material"
+      coulombFriction [ 1.2 ]
+      bounce 0
+    }
+  ]
+}
+Viewpoint {
+  orientation 0.2225866536176449 0.4018237185427318 -0.8882527122659352 0.9023252803012283
+  position -1.6853969269380153 1.767902190497559 1.4076103346972046
+  fieldOfView 0.72
+}
+Background {
+  skyColor [ 1 1 1 ]
+  luminosity 1
+}
+DirectionalLight {
+  direction 0.35 0.25 -1
+  intensity 1.4
+  ambientIntensity 0.45
+  color 1 1 1
+  castShadows TRUE
+}
+PointLight {
+  location 0.45 -0.35 1.25
+  intensity 0.75
+  ambientIntensity 0
+  attenuation 0 0 1
+  color 0.86 0.92 1
+  castShadows TRUE
+}
+Solid {
+  translation 0 0 -0.105
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.92 0.92 0.92
+        roughness 0.82
+        metalness 0
+      }
+      geometry DEF FLOOR_BOX Box {
+        size 5 2 0.1
+      }
+    }
+  ]
+  name "factory floor"
+  boundingObject USE FLOOR_BOX
+}
+DEF CONVEYOR ConveyorBelt {
+  name "recognition conveyor"
+  size 4.000000 0.500000 0.114000
+  appearance PBRAppearance {
+    baseColor 0.045 0.050 0.055
+    roughness 0.92
+    metalness 0
+  }
+  speed 1.000000
+  acceleration -1
+  timer 0
+  borderThickness 0.03
+  borderHeight 0.01
+}
+SensorRig {
+  translation 0 0 0.114000
+}
+DEF PRODUCT Product {
+  translation -1.55 0 0.115000
+  name "detergent"
+  visualUrl [ "../assets/products/detergent/visual.stl" ]
+  collisionSize 0.2636992 0.2995688 0.1777014
+  collisionCenter -0.0000000 0.0000000 0.0888507
+  baseColor 0.14000 0.50000 0.82000
+  roughness 0.58
+  metalness 0
+  mass 1.80000
+}

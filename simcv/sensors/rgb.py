@@ -1,7 +1,7 @@
-"""Виртуальная RGB-камера для mask-free multi-view stereo.
+"""Виртуальная RGB-камера для проверки сегментации.
 
 STL используется только внутри ``capture`` как физический объект симуляции.
-Наружу возвращаются RGB, intrinsics и extrinsics; z-buffer, mask и mesh в
+Наружу возвращаются RGB и параметры калибровки; буфер глубины, маска и меш в
 реконструктор не передаются.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ from .base import RGBReading, Sensor, WorldState
 
 
 def _camera_axes(position, target, up) -> np.ndarray:
-    """Cam->world axes в OpenCV convention: x right, y down, z forward."""
+    """Оси камеры в мире: OpenCV x вправо, y вниз, z вперёд."""
     position = np.asarray(position, float)
     target = np.asarray(target, float)
     up = np.asarray(up, float)
@@ -28,7 +28,7 @@ def _camera_axes(position, target, up) -> np.ndarray:
 
 
 def _object_texture(size: int = 256, seed: int = 0) -> np.ndarray:
-    """Разнообразный, но view-invariant материал неизвестного товара."""
+    """Разнообразный материал товара, одинаковый для всех ракурсов."""
     rng = np.random.default_rng(seed)
     y, x = np.mgrid[0:size, 0:size]
     palette = np.array([
@@ -41,8 +41,7 @@ def _object_texture(size: int = 256, seed: int = 0) -> np.ndarray:
     bands = ((x + 2 * y + seed) // 55) % 2
     variation = 12.0 * fine[..., None] + 7.0 * bands[..., None]
     image = base + variation
-    # Небольшая этикетка/печать: она помогает stereo, но не делает каждый
-    # товар искусственно высокотекстурным.
+    # Небольшая этикетка делает виртуальный материал реалистичнее.
     label = (x > size * 0.28) & (x < size * 0.72) \
         & (y > size * 0.38) & (y < size * 0.62)
     image[label] = 0.65 * image[label] + 0.35 * np.array([225, 225, 215])
@@ -59,7 +58,7 @@ def _belt_texture(size: int = 512) -> np.ndarray:
 
 
 class RGBCamera(Sensor):
-    """Рендер текущей calibrated camera без экспорта silhouette/depth."""
+    """Рендер калиброванной камеры без экспорта силуэта и глубины."""
 
     def __init__(self, cfg, noise_cfg=None, image_width: int = 384):
         self.cfg = cfg
@@ -78,7 +77,7 @@ class RGBCamera(Sensor):
         self.Rt = np.c_[R_wc, -R_wc @ position]
 
     def _postprocess(self, rgb: np.ndarray) -> np.ndarray:
-        """Экспозиция, виньетирование и sensor noise без доступа к mesh."""
+        """Применить экспозицию, виньетирование и шум без доступа к мешу."""
         image = rgb.astype(np.float32)
         yy, xx = np.mgrid[-1:1:complex(self.H), -1:1:complex(self.W)]
         vignette = 1.0 - 0.10 * (xx * xx + yy * yy)

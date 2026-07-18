@@ -31,7 +31,7 @@ def add_reconstruction(
     p: pv.Plotter,
     recon: Reconstruction,
     est: Estimate,
-    gt: GroundTruth,
+    gt: GroundTruth | None = None,
 ) -> None:
     if (recon.surface_points is not None and recon.surface_faces is not None
             and len(recon.surface_faces)):
@@ -64,7 +64,7 @@ def add_reconstruction(
 
     if recon.measured_points is not None and len(recon.measured_points):
         measured = recon.measured_points
-        # Нативная height map может содержать >1 млн точек; для GUI достаточно
+        # Исходная карта высот может содержать более миллиона точек; для окна
         # равномерного отображения не более 120k, сами данные не сокращаются.
         if len(measured) > 120_000:
             stride = int(np.ceil(len(measured) / 120_000))
@@ -74,16 +74,18 @@ def add_reconstruction(
             render_points_as_spheres=False, label="laser measured points",
         )
 
-    # оценённый AABB (по облаку реконструкции)
+    # Оценённый осевой параллелепипед по облаку реконструкции.
     if len(recon.points):
         lo = recon.points.min(0)
         hi = recon.points.max(0)
         box = pv.Box(bounds=(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
         p.add_mesh(box, style="wireframe", color="yellow", line_width=2)
 
-    p.add_text("3-D reconstruction from sensors", position="upper_edge",
-               font_size=12, color="white")
-    p.add_text(_compare_table(est, gt), position="lower_left", font_size=11,
+    title = ("3-D reconstruction from sensors" if gt is not None else
+             "3-D reconstruction from Webots sensors (no STL/GT)")
+    table = _compare_table(est, gt) if gt is not None else _estimate_table(est)
+    p.add_text(title, position="upper_edge", font_size=12, color="white")
+    p.add_text(table, position="lower_left", font_size=11,
                font="courier", color="white")
     p.show_axes()
     p.set_background("#101418")
@@ -103,6 +105,18 @@ def _compare_table(est: Estimate, gt: GroundTruth) -> str:
          else "MISMATCH"),
     ]
     return "\n".join(lines)
+
+
+def _estimate_table(est: Estimate) -> str:
+    """Таблица результата для системы без доступного эталонного STL."""
+    dims = est.decision.dims_sorted
+    return "\n".join([
+        "             SENSOR ESTIMATE",
+        f"dims (mm)   {dims[0]:6.0f}/{dims[1]:3.0f}/{dims[2]:3.0f}",
+        f"max K        {est.max_K:6.2f}",
+        f"round        {str(est.is_round):>6}",
+        f"category     {est.decision.category:>6}",
+    ])
 
 
 def show_reconstruction(recon, est, gt, off_screen=False, screenshot=None):
@@ -141,7 +155,7 @@ def save_reconstruction_views(recon, est, gt, prefix, azimuths=(45, 135, 225, 31
             [np.cos(el) * np.cos(a), np.cos(el) * np.sin(a), np.sin(el)]
         )
         p.camera_position = [tuple(eye), tuple(center), (0, 0, 1)]
-        p.reset_camera()  # подгоняем дистанцию, чтобы объект+bbox влезали в кадр
+        p.reset_camera()  # подгоняем дистанцию, чтобы объект и рамка вошли в кадр
         p.render()
         path = f"{prefix}_view{int(az)}.png"
         p.screenshot(path)

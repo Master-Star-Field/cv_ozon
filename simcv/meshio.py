@@ -1,4 +1,4 @@
-"""Загрузка и подготовка STL-мешей (trimesh).
+"""Загрузка и подготовка STL-мешей средствами ``trimesh``.
 
 Единицы файлов — миллиметры (подтверждено на объектах «Короб», где размеры
 зашиты в имени файла). Меш кладётся на плоскость конвейера z=0 и центрируется
@@ -19,7 +19,7 @@ def load_mesh(path: str | Path) -> trimesh.Trimesh:
         m = trimesh.util.concatenate(tuple(m.geometry.values()))
     if not isinstance(m, trimesh.Trimesh):
         raise ValueError(f"Не удалось загрузить меш из {path}")
-    # чистка меша (API trimesh 4.x)
+    # Очистка меша через API trimesh 4.x.
     m.update_faces(m.nondegenerate_faces())
     m.merge_vertices()
     return m
@@ -44,14 +44,15 @@ def rest_on_conveyor(mesh: trimesh.Trimesh, center_xy: bool = True) -> trimesh.T
 
 
 def decimate_mesh(mesh: trimesh.Trimesh, target_faces: int = 2500) -> trimesh.Trimesh:
-    """Упрощает меш до ~target_faces граней (для быстрых датчиков).
+    """Упростить меш примерно до ``target_faces`` граней.
 
     Используется только на СЕНСОРНОМ пути: при допуске ~1 см упрощение почти не
-    влияет на габариты/форму, но кратно ускоряет лазерный z-буфер (цикл по
-    граням). Эталон (groundtruth) считается по полному мешу.
+    влияет на габариты и форму, но кратно ускоряет лазерный буфер глубины (цикл по
+    граням). Эталон рассчитывается по полному мешу.
 
-    Децимация — через VTK (pyvista), т.к. trimesh требует доп. пакет
-    fast_simplification. Если граней мало — меш возвращается как есть.
+    Децимация выполняется через VTK (PyVista), поскольку ``trimesh`` требует
+    дополнительный пакет ``fast_simplification``. Если граней мало, меш
+    возвращается без изменений.
     """
     if len(mesh.faces) <= target_faces:
         return mesh
@@ -74,11 +75,11 @@ def decimate_mesh(mesh: trimesh.Trimesh, target_faces: int = 2500) -> trimesh.Tr
 
 
 def aabb_dims(mesh: trimesh.Trimesh) -> np.ndarray:
-    """Габариты осевого bounding box (X, Y, Z), мм."""
+    """Габариты осевого ограничивающего параллелепипеда (X, Y, Z), мм."""
     lo, hi = mesh.bounds
     return np.asarray(hi - lo, dtype=float)
 
 
 def obb_dims(mesh: trimesh.Trimesh) -> np.ndarray:
-    """Габариты ориентированного bounding box (три ребра), мм."""
+    """Габариты ориентированного ограничивающего параллелепипеда, мм."""
     return np.asarray(mesh.bounding_box_oriented.primitive.extents, dtype=float)

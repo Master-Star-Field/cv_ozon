@@ -1,12 +1,12 @@
-"""simcv — тестбенч CV-оценки габаритов и «круга в сечении» для Трека 3 (OZON).
+"""Оценка габаритов и круглых сечений товара по показаниям датчиков.
 
 Пакет намеренно разбит на слабосвязанные модули, чтобы отдельные части
 (в первую очередь — датчики) можно было легко заменять:
 
-    config          — датчики, разрешения и online budgets
-    pipeline        — coarse/auto/always orchestration
-    reconstruct     — evidence grid и coarse visual hull
-    reconstruction/ — sparse fine surface algorithms
+    config          — датчики, разрешения и ограничения времени
+    pipeline        — запуск грубой реконструкции и уточнения
+    reconstruct     — сетка свидетельств и визуальная оболочка
+    reconstruction/ — разреженное уточнение поверхности
     estimate        — OBB, сечения и K
     geometry        — критерий K = r/R
     classify        — правила B/C/D

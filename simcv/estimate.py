@@ -19,9 +19,8 @@ from .sensors.base import HeightmapReading
 
 
 # Политика устойчивости сенсорной оценки. Формальный порог K находится только
-# в geometry.K_THRESHOLD; эти величины — инженерные фильтры шума/артефактов.
-# Они собраны в одном месте, чтобы их можно было валидировать и подбирать на
-# отдельной train/validation выборке, а не искать magic numbers по функциям.
+# в geometry.K_THRESHOLD; эти величины фильтруют шум и артефакты. Они собраны
+# в одном месте для настройки на отдельной обучающей и проверочной выборке.
 MAX_SECTION_ASPECT = 1.35
 MIN_ROUND_SPAN_MM = 15.0
 MIN_LASER_ROUND_SPAN_MM = 20.0
@@ -57,7 +56,7 @@ class Estimate:
 
 
 def _slice_polygon(mask2d: np.ndarray, voxel: float):
-    """Крупнейший контур бинарного среза -> (shapely Polygon в мм, aspect).
+    """Вернуть полигон крупнейшего контура и отношение его сторон.
 
     aspect = длинная/короткая сторона min-area прямоугольника: при aspect>~1.35
     сечение вытянуто и K=r/R заведомо < 0.8 — такие срезы можно не считать
@@ -107,8 +106,10 @@ def dims_from_heightmap(hm: HeightmapReading) -> np.ndarray:
     xs, ys = hm.x_coords, hm.y_coords
     xi = np.where(valid.any(axis=0))[0]
     yi = np.where(valid.any(axis=1))[0]
-    dx = (xs[1] - xs[0]) if len(xs) > 1 else 0.0
-    dy = (ys[1] - ys[0]) if len(ys) > 1 else 0.0
+    # После обрезки координаты могут иметь разрывы, например из-за исключённых
+    # бортов ленты, поэтому первая разность не всегда равна шагу выборки.
+    dx = float(np.median(np.diff(xs))) if len(xs) > 1 else 0.0
+    dy = float(np.median(np.diff(ys))) if len(ys) > 1 else 0.0
     x_ext = (xs[xi[-1]] - xs[xi[0]]) + dx
     y_ext = (ys[yi[-1]] - ys[yi[0]]) + dy
     z_ext = float(np.nanmax(H))
@@ -200,7 +201,7 @@ def heightmap_roundness(
 def surface_mesh_roundness(recon: Reconstruction,
                            min_span_mm: float = MIN_ROUND_SPAN_MM,
                            max_slices_per_axis: int = 40):
-    """K по sub-voxel поверхности в системе главных осей OBB.
+    """Вычислить K по поверхности между узлами сетки в главных осях OBB.
 
     Воксельная сетка привязана к мировым XYZ, но объект может лежать под
     произвольным углом. Сечения по мировым осям тогда становятся косыми и
@@ -291,15 +292,15 @@ def estimate(
     obb = _obb_dims(obb_points)
 
     # Категория должна быть инвариантна к позе на ленте, поэтому решение по
-    # размерам принимается по OBB. AABB height map остаётся точной проекционной
-    # диагностикой и используется только для предварительного budget gate.
+    # размерам принимается по OBB. AABB карты высот остаётся проекционной
+    # диагностикой и используется только для выбора грубого шага.
     obb_size_ok, _ = classify.size_fits(obb)
     if not do_roundness or not obb_size_ok:
         decision = classify.classify(obb, 0.0)
         return Estimate(aabb_dims=aabb, obb_dims=obb, max_K=0.0,
                         is_round=False, decision=decision, axis_runs=[])
 
-    # «Круг в сечении» — r/R полного сечения карбированного объёма (visual hull).
+    # «Круг в сечении» — r/R полного сечения визуальной оболочки.
     # Это корректная метрика (в отличие от подгонки только верхней дуги, которая
     # ложно срабатывает на коробах с округлой крышкой). Персистентность считаем
     # в миллиметрах: круглые срезы должны идти полосой >= min_span_mm вдоль оси.
@@ -328,7 +329,7 @@ def estimate(
             is_round = True
 
     # Дополнительно: тела вращения (лежащие цилиндры/бутылки), чьё круглое
-    # сечение visual hull из «верх+бок» не восстанавливает — по дугам профилей
+    # сечение визуальной оболочки из «верх+бок» не восстанавливает — по дугам профилей
     # лазера с проверкой «полного сечения на ленте» (см. _arc_is_round).
     if heightmap is not None:
         hm_round, hm_K = heightmap_roundness(heightmap)
@@ -336,10 +337,10 @@ def estimate(
             is_round = True
             max_K = max(max_K, hm_K)
 
-    # Surface mesh режется в собственных OBB-осях и потому, в отличие от
-    # world-aligned occupancy/heightmap passes, инвариантен к yaw/roll товара.
-    # Проверяем любой отрицательный size-valid результат: gate по world-axis K
-    # терял повернутые диски и тела вращения ещё до OBB-анализа.
+    # Поверхность режется в собственных осях OBB и потому инвариантна к
+    # поворотам товара. Проверяем любой отрицательный результат допустимого
+    # размера: прежний отсев в мировых осях терял повёрнутые диски и тела
+    # вращения ещё до анализа OBB.
     if not is_round:
         surf_round, surf_K, surf_spans = surface_mesh_roundness(
             recon, min_span_mm=min_span_mm,

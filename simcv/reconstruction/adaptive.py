@@ -42,7 +42,7 @@ def sample_camera_evidence(
     camera_fields: list[CameraField],
     calibration_uncertainty_mm: float = 0.5,
 ):
-    """Поля камер в мм через Jacobian проекции.
+    """Поля камер в миллиметрах через якобиан проекции.
 
     Возвращает matrices ``(M,N)``: signed distance, mm/px, uncertainty и FOV.
     Локальная нормализация ``d / ||J_pi^T grad(d)||`` учитывает fx/fy,
@@ -78,7 +78,7 @@ def sample_camera_evidence(
         fx = max(float(reading.K[0, 0]), 1e-6)
         fy = max(float(reading.K[1, 1]), 1e-6)
         safe_z = np.maximum(depth, 1e-6)
-        # grad в системе камеры, затем в мировой системе через R^T.
+        # Градиент в системе камеры, затем переход в мировую систему через R^T.
         grad_camera = np.column_stack((
             gu * fx / safe_z,
             gv * fy / safe_z,
@@ -111,39 +111,14 @@ def sample_camera_evidence(
 def aggregate_camera_fields(
     values: np.ndarray,
     uncertainties: np.ndarray,
-    mode: str,
-    consensus_vetoes: int,
-    outlier_sigma: float = 3.0,
 ):
-    """Объединить камеры строгим minimum или устойчивым consensus.
-
-    Visual hull требует minimum. В robust-режиме он заменяется вторым
-    минимумом только для статистически сильного одиночного отрицательного
-    veto: ближайшая следующая камера должна оставлять точку внутри. Два
-    согласованных отрицательных наблюдения сохраняют строгий minimum.
-    """
+    """Объединить поля камер строгим минимумом визуальной оболочки."""
     if values.shape[0] == 0:
         n = values.shape[1]
         return np.full(n, np.inf, np.float32), np.full(n, np.inf, np.float32)
-    if mode not in ("strict", "robust"):
-        raise ValueError(f"Неизвестный camera fusion mode: {mode}")
     valid_count = np.isfinite(values).sum(axis=0)
-    order = np.argsort(values, axis=0)
     columns = np.arange(values.shape[1])
-    selected = order[0].copy()
-    if mode == "robust" and values.shape[0] > 1:
-        first = order[0]
-        second = order[1]
-        first_value = values[first, columns]
-        first_sigma = uncertainties[first, columns]
-        second_value = values[second, columns]
-        isolated = (
-            (valid_count >= max(2, int(consensus_vetoes)))
-            & np.isfinite(first_sigma)
-            & (first_value < -float(outlier_sigma) * first_sigma)
-            & (second_value >= 0.0)
-        )
-        selected[isolated] = second[isolated]
+    selected = np.argmin(values, axis=0)
     field = values[selected, columns].copy()
     sigma = uncertainties[selected, columns].copy()
     field[valid_count == 0] = np.inf
@@ -156,12 +131,9 @@ def sample_sensor_field(
     signed_silhouettes: list[CameraField],
     height_interpolator: RegularGridInterpolator,
     outside_value: float,
-    camera_fusion_mode: str = "strict",
-    camera_consensus_vetoes: int = 1,
     calibration_uncertainty_mm: float = 0.5,
-    camera_outlier_sigma: float = 3.0,
 ) -> np.ndarray:
-    """Вычислить поле visual hull в произвольных мировых XYZ-точках."""
+    """Вычислить поле визуальной оболочки в произвольных мировых точках."""
     points = np.asarray(points, dtype=np.float32)
     laser_h = height_interpolator(points[:, [1, 0]])
     fusion = np.where(
@@ -173,10 +145,7 @@ def sample_sensor_field(
         points, signed_silhouettes,
         calibration_uncertainty_mm=calibration_uncertainty_mm,
     )
-    camera, _ = aggregate_camera_fields(
-        values, uncertainty, camera_fusion_mode, camera_consensus_vetoes,
-        outlier_sigma=camera_outlier_sigma,
-    )
+    camera, _ = aggregate_camera_fields(values, uncertainty)
     return np.minimum(fusion, camera)
 
 
@@ -189,7 +158,7 @@ def adaptive_marching_cubes(
     evaluator: Callable[[np.ndarray], np.ndarray],
     max_blocks: int,
 ):
-    """Marching Cubes только в coarse-блоках, пересекающих уровень ``F=0``."""
+    """Запустить Marching Cubes в грубых блоках, пересекающих ``F=0``."""
     from skimage.measure import marching_cubes
 
     corners = [

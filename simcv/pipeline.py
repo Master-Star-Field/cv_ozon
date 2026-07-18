@@ -1,4 +1,4 @@
-"""Оркестрация sensor inference без GUI и ground-truth зависимостей."""
+"""Оркестрация обработки показаний без интерфейса и эталонной геометрии."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,7 +11,7 @@ from . import classify, config, estimate, geometry, groundtruth, meshio, reconst
 from .sensors.base import Reading, WorldState, build_default_rig
 
 RefinementPolicy = Literal["off", "auto", "always"]
-CameraInput = Literal["masks", "rgb-segmented", "rgb-mvs"]
+CameraInput = Literal["masks", "rgb-segmented"]
 
 
 def _quality_parameters(high_quality: bool, size_ok: bool):
@@ -25,12 +25,20 @@ def _quality_parameters(high_quality: bool, size_ok: bool):
     return voxel, slices
 
 
-def needs_surface_refinement(result: estimate.Estimate, size_ok: bool) -> bool:
-    """Универсальный gate: уточнять только отрицательное решение у порога."""
+def needs_surface_refinement(
+    result: estimate.Estimate,
+    size_ok: bool,
+    k_margin: float | None = None,
+) -> bool:
+    """Запускать уточнение только для отрицательного решения у порога."""
+    margin = (
+        config.RECON.auto_refine_k_margin
+        if k_margin is None else float(k_margin)
+    )
     return bool(
         size_ok
         and not result.is_round
-        and result.max_K >= geometry.K_THRESHOLD - config.RECON.auto_refine_k_margin
+        and result.max_K >= geometry.K_THRESHOLD - margin
     )
 
 
@@ -39,7 +47,7 @@ def infer_readings(
     *,
     high_quality: bool = False,
     refinement: RefinementPolicy = "auto",
-    camera_fusion: str | None = None,
+    auto_refine_k_margin: float | None = None,
     timings: dict[str, float] | None = None,
 ):
     """Построить геометрию и категорию только из показаний датчиков.
@@ -51,7 +59,6 @@ def infer_readings(
     if refinement not in ("off", "auto", "always"):
         raise ValueError(f"Неизвестная refinement policy: {refinement}")
     heightmap = next(r for r in readings if r.kind == "heightmap")
-    fusion_mode = camera_fusion or config.RECON.camera_fusion_mode
     aabb = estimate.dims_from_heightmap(heightmap)
     size_ok, _ = classify.size_fits(aabb)
     voxel, max_slices = _quality_parameters(high_quality, size_ok)
@@ -68,12 +75,9 @@ def infer_readings(
                        if refinement == "always" else None),
         adaptive_block_cells=config.RECON.adaptive_block_cells,
         adaptive_max_blocks=config.RECON.adaptive_max_blocks,
-        camera_fusion_mode=fusion_mode,
-        camera_consensus_vetoes=config.RECON.camera_consensus_vetoes,
         calibration_uncertainty_mm=(
             config.RECON.camera_calibration_uncertainty_mm
         ),
-        camera_outlier_sigma=config.RECON.camera_outlier_sigma,
     )
     if timings is not None:
         timings["reconstruct"] = perf_counter() - started
@@ -81,8 +85,8 @@ def infer_readings(
     result = estimate.estimate(
         recon,
         heightmap=heightmap,
-        # estimate выполняет invariant size short-circuit по OBB. Предварительный
-        # AABB size_ok выше нужен только для выбора coarse voxel budget.
+        # Оценка выполняет инвариантную к позе проверку размера по OBB.
+        # Предварительный AABB нужен только для выбора шага грубой сетки.
         do_roundness=True,
         max_slices_per_axis=max_slices,
     )
@@ -92,7 +96,7 @@ def infer_readings(
         timings["reestimate"] = 0.0
 
     if refinement == "auto" and needs_surface_refinement(
-        result, result.decision.fits_size
+        result, result.decision.fits_size, auto_refine_k_margin
     ):
         started = perf_counter()
         reconstruct.refine_surface(
@@ -117,41 +121,6 @@ def infer_readings(
     return recon, result
 
 
-def infer_mask_free_readings(
-    readings: list[Reading],
-    *,
-    high_quality: bool = False,
-    timings: dict[str, float] | None = None,
-):
-    """RGB multi-view stereo + laser без foreground masks."""
-    from .reconstruction.multiview import mask_free_reconstruction
-
-    heightmap = next(r for r in readings if r.kind == "heightmap")
-    aabb = estimate.dims_from_heightmap(heightmap)
-    preliminary_size_ok, _ = classify.size_fits(aabb)
-    voxel, max_slices = _quality_parameters(high_quality, preliminary_size_ok)
-    started = perf_counter()
-    recon, depth_maps, camera_points = mask_free_reconstruction(
-        readings, voxel=voxel,
-        depth_planes=(config.RECON.rgb_mvs_depth_planes * 2
-                      if high_quality else config.RECON.rgb_mvs_depth_planes),
-    )
-    if timings is not None:
-        timings["reconstruct"] = perf_counter() - started
-        timings["mvs_depth_maps"] = float(len(depth_maps))
-        timings["mvs_points"] = float(len(camera_points))
-    started = perf_counter()
-    result = estimate.estimate(
-        recon, heightmap=heightmap, do_roundness=True,
-        max_slices_per_axis=max_slices,
-    )
-    if timings is not None:
-        timings["estimate"] = perf_counter() - started
-        timings["refine"] = 0.0
-        timings["reestimate"] = 0.0
-    return recon, result
-
-
 def simulate_stl(
     stl_path: Path,
     *,
@@ -160,12 +129,11 @@ def simulate_stl(
     cameras=None,
     high_quality: bool = False,
     refinement: RefinementPolicy = "auto",
-    camera_fusion: str | None = None,
     camera_input: CameraInput = "rgb-segmented",
     pose=None,
     with_ground_truth: bool = True,
 ):
-    """Синтезировать текущие датчики и выполнить тот же inference API."""
+    """Синтезировать показания датчиков и выполнить штатную обработку."""
     np.random.seed(seed)
     config.NOISE.enable = use_noise
     raw_mesh = meshio.load_mesh(stl_path)
@@ -186,14 +154,11 @@ def simulate_stl(
             camera_configs, config.LASER, config.NOISE,
             carve_width=carve_width, laser_grid_step=laser_step,
         )
-    elif camera_input in ("rgb-mvs", "rgb-segmented"):
+    elif camera_input == "rgb-segmented":
         from .sensors.base import build_rgb_rig
         image_width = (
-            (config.RECON.rgb_mvs_width * 2
-             if high_quality else config.RECON.rgb_mvs_width)
-            if camera_input == "rgb-mvs"
-            else (config.RECON.rgb_segmentation_hq_width
-                  if high_quality else config.RECON.rgb_segmentation_width)
+            config.RECON.rgb_segmentation_hq_width
+            if high_quality else config.RECON.rgb_segmentation_width
         )
         rig = build_rgb_rig(
             camera_configs, config.LASER, config.NOISE,
@@ -221,15 +186,9 @@ def simulate_stl(
         ] + [heightmap]
     else:
         readings = [sensor.capture(world) for sensor in rig]
-    if camera_input == "rgb-mvs":
-        recon, result = infer_mask_free_readings(
-            readings, high_quality=high_quality,
-        )
-    else:
-        recon, result = infer_readings(
-            readings, high_quality=high_quality, refinement=refinement,
-            camera_fusion=camera_fusion,
-        )
+    recon, result = infer_readings(
+        readings, high_quality=high_quality, refinement=refinement,
+    )
     truth = groundtruth.analyze_mesh(mesh.copy()) \
         if with_ground_truth else None
     return mesh, recon, result, truth, readings

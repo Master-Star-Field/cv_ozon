@@ -1,0 +1,93 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/conveyors/protos/ConveyorBelt.proto"
+EXTERNPROTO "../protos/SensorRig.proto"
+
+WorldInfo {
+  title "Sensor rig GUI calibration"
+  basicTimeStep 1
+  coordinateSystem "ENU"
+}
+Viewpoint {
+  fieldOfView 0.72
+  orientation 0.16654582637608212 0.40529968691188506 -0.8988852271040146 0.8124835169737448
+  position -2.18628901414061 2.0840746241565493 1.6332532177887515
+}
+Background {
+  skyColor [ 1 1 1 ]
+  luminosity 1
+}
+DirectionalLight {
+  ambientIntensity 0.45
+  direction 0.35 0.25 -1
+  intensity 1.4
+  castShadows TRUE
+}
+Solid {
+  translation 0 0 -0.105
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.92 0.92 0.92
+        roughness 0.82
+      }
+      geometry DEF FLOOR_BOX Box {
+        size 5 2 0.1
+      }
+    }
+  ]
+  name "factory floor"
+  boundingObject USE FLOOR_BOX
+}
+DEF CONVEYOR ConveyorBelt {
+  name "calibration conveyor"
+  size 4 0.5 0.114
+  appearance PBRAppearance {
+    baseColor 0.045 0.050 0.055
+    roughness 0.92
+  }
+  speed 0
+  timer 0
+  borderThickness 0.03
+  borderHeight 0.01
+}
+SensorRig {
+  translation 0 0 0.114
+  controller "rig_editor_controller"
+}
+Solid {
+  translation 0 0 0.214
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.9 0.55 0.08
+        roughness 0.65
+      }
+      geometry DEF CALIBRATION_TARGET Box {
+        size 0.3 0.2 0.2
+      }
+    }
+  ]
+  name "calibration target 300x200x200 mm"
+  boundingObject USE CALIBRATION_TARGET
+  locked TRUE
+}
+Pose {
+  translation 0 0 0.315
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.05 0.8 0.12
+        emissiveColor 0.02 0.2 0.03
+      }
+      geometry Box { size 0.28 0.004 0.002 }
+    }
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.05 0.8 0.12
+        emissiveColor 0.02 0.2 0.03
+      }
+      geometry Box { size 0.004 0.18 0.002 }
+    }
+  ]
+}
