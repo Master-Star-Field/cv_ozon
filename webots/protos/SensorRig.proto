@@ -13,9 +13,10 @@ PROTO SensorRig [
   field SFString controller "reconstruction_controller"
   field SFInt32 cameraWidth 612
   field SFInt32 cameraHeight 512
-  # Шум создаётся один раз моделями датчиков Webots. Адаптер Python не добавляет
-  # к этим показаниям повторное случайное возмущение.
-  field SFFloat cameraNoise 0.0078
+  # По умолчанию RGB-шум отключён, чтобы демонстрационный вердикт был
+  # воспроизводимым. Для испытания устойчивости задайте, например, 0.0078.
+  # Адаптер Python повторный шум к показаниям Webots не добавляет.
+  field SFFloat cameraNoise 0
   field SFFloat laserNoise 0.0000294118
   field SFVec3f camLeftTranslation 0 -0.45 0.1025333333
   # Откалиброванные в интерфейсе неперевёрнутые виды. Оптическое направление

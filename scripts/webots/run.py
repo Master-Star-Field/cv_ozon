@@ -71,6 +71,7 @@ def main(argv=None) -> int:
     environment["PYTHONPATH"] = (
         str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
     )
+    environment["SIMCV_WEBOTS_RECON_WINDOW"] = "0" if args.batch else "1"
     return subprocess.run(
         command, cwd=ROOT, env=environment, check=False
     ).returncode

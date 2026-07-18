@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
+import os
 from pathlib import Path
 import sys
 from time import perf_counter
@@ -43,7 +44,7 @@ MIN_PROFILE_SAMPLES = 8
 END_EMPTY_PROFILES = 20
 MAX_BUFFERED_CAMERA_SETS = 50
 LASER_DISPLAY_PERIOD_MS = 20
-AUTO_REFINE_K_MARGIN = 0.10
+WEBOTS_AUTO_REFINE_K_MARGIN = 0.10
 
 TIMING_NAMES = {
     "reconstruct": "грубая реконструкция",
@@ -110,7 +111,9 @@ def _inference_job(segmenter, current, backgrounds, heightmap):
     recon, result = infer_readings(
         silhouettes + [heightmap],
         refinement="auto",
-        auto_refine_k_margin=AUTO_REFINE_K_MARGIN,
+        # Меняется только условие запуска уже существующего уточнения. Поле,
+        # шаг сетки и правила классификации остаются общими для всех трактов.
+        auto_refine_k_margin=WEBOTS_AUTO_REFINE_K_MARGIN,
         timings=timings,
     )
     timings["всего"] = perf_counter() - started
@@ -169,6 +172,10 @@ class ReconstructionController:
         self.executor = ThreadPoolExecutor(max_workers=2)
         self.future: Future | None = None
         self.debug_future: Future | None = None
+        self.reconstruction_plotter = None
+        self.show_reconstruction_window = (
+            os.environ.get("SIMCV_WEBOTS_RECON_WINDOW", "1") != "0"
+        )
         self.output: Path | None = None
         self.inference_started_wall: float | None = None
         self.inference_started_sim: float | None = None
@@ -291,6 +298,36 @@ class ReconstructionController:
         for index, line in enumerate(lines):
             display.drawText(line, 12, 42 + 23 * index)
 
+    def _open_reconstruction_window(self, recon, result) -> None:
+        """Открыть неблокирующее окно восстановленной поверхности."""
+        if not self.show_reconstruction_window:
+            return
+        try:
+            import pyvista as pv
+            from simcv import viz
+
+            plotter = pv.Plotter(
+                window_size=(900, 700), title="Реконструкция объекта"
+            )
+            viz.add_reconstruction(plotter, recon, result, gt=None)
+            plotter.show(interactive_update=True, auto_close=False)
+            self.reconstruction_plotter = plotter
+        except Exception:
+            print("[webots] Не удалось открыть окно реконструкции:")
+            traceback.print_exc()
+
+    def _update_reconstruction_window(self) -> None:
+        """Обслужить события PyVista, не блокируя шаги Webots."""
+        if self.reconstruction_plotter is None:
+            return
+        try:
+            self.reconstruction_plotter.update()
+        except Exception:
+            try:
+                self.reconstruction_plotter.close()
+            finally:
+                self.reconstruction_plotter = None
+
     def _rgb_readings(
         self,
         images: list[np.ndarray],
@@ -376,6 +413,7 @@ class ReconstructionController:
             f"{TIMING_NAMES.get(name, name)}={value:.3f} с"
             for name, value in timings.items()
         ))
+        self._open_reconstruction_window(recon, result)
         assert self.output is not None
         self.output.mkdir(parents=True, exist_ok=True)
         self.robot.exportImage(str(self.output / "scene_view.png"), 100)
@@ -391,6 +429,8 @@ class ReconstructionController:
         )
         while self.robot.step(self.time_step) != -1:
             self.step_index += 1
+            if self.step_index % 20 == 0:
+                self._update_reconstruction_window()
             now = self.robot.getTime()
             images = None
             if self.step_index % CAMERA_PERIOD_MS == 0:
