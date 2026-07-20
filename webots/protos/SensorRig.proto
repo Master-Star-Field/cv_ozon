@@ -159,6 +159,13 @@ PROTO SensorRig [
         width 480
         height 190
       }
+      # Транслирует итоговую категорию (B/C/D) лоткам-отсекателям в
+      # непрерывном режиме сортировки (SIMCV_WEBOTS_CONTINUOUS=1). Для
+      # одно-товарных миров реконструкции просто не используется.
+      Emitter {
+        name "category_emitter"
+        channel 1
+      }
     ]
     name IS name
     controller IS controller

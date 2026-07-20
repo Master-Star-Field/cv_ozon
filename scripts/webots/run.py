@@ -38,6 +38,10 @@ def main(argv=None) -> int:
         "--rig-editor", action="store_true",
         help="открыть отдельный мир ручной настройки SensorRig",
     )
+    parser.add_argument(
+        "--world", default=None,
+        help="имя файла в webots/worlds/ для запуска напрямую, в обход --product",
+    )
     parser.add_argument("--fast", action="store_true", help="Webots fast mode")
     parser.add_argument("--batch", action="store_true", help="скрыть GUI controls")
     parser.add_argument(
@@ -45,7 +49,9 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
     configure()
-    if args.rig_editor:
+    if args.world:
+        world = ROOT / "webots" / "worlds" / args.world
+    elif args.rig_editor:
         world = ROOT / "webots" / "worlds" / "sensor_rig_calibration.wbt"
     else:
         world = ROOT / "webots" / "worlds" / f"conveyor_{args.product}.wbt"

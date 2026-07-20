@@ -1,0 +1,111 @@
+#VRML_SIM R2025a utf8
+
+# Поворотный лоток-отсекатель ("ковш"). HingeJoint по вертикальной оси
+# (0 0 1) через локальное начало координат меша "Ковш.stl" — оно уже
+# является точкой крепления петли (начало координат лежит у угла подошвы,
+# не в центре). Крепить так, чтобы ковш стоял со стороны своего
+# CollectionBin: "deploy" заводит ковш над товаром, "retract" — обратное
+# движение к 0 — и есть загребающий ход, тащащий товар в свой короб.
+#
+# Знак deployAngle и базовый rotation экземпляра определяют, в какую сторону
+# уходит взмах — на ленту или от неё. Это нельзя гарантировать не глядя на
+# модель в редакторе Webots: при первом запуске визуально проверить и при
+# необходимости поправить rotation (+-180 град по Z) или знак deployAngle.
+
+PROTO SortingTray [
+  field SFVec3f    translation 0 0 0
+  field SFRotation rotation    0 0 1 0
+  field SFString   name        "sorting_tray"
+  field MFString   controllerArgs [ ]
+  # Актив пересчитан scripts/webots/prepare_tray_asset.py при масштабе x1.8
+  # от реального размера (см. DEFAULT_SCALE там) — иначе ковш почти не
+  # читается на глаз рядом с коробками 300-400 мм.
+  field SFVec3f    collisionSize   0.947832 0.943195 0.18
+  field SFVec3f    collisionCenter -0.436120 0.419402 0.09
+  field SFColor    baseColor   0.5 0.52 0.55
+  # Оценка по объёму STL на увеличенном масштабе (~3.85e-3 м^3) и плотности
+  # лёгкого пластика (~950 кг/м^3); поле открытое, не привязано к
+  # конкретному материалу.
+  field SFFloat    mass        3.65
+  field SFFloat    maxTorque   60
+  field SFFloat    maxVelocity 4.0
+  field SFFloat    deployAngle 1.5708
+  # Направление оси петли — какой стороне взмаха соответствует рост угла
+  # 0 -> deployAngle, БЕЗ изменения состояния покоя (угол 0 одинаков для
+  # любого знака оси). По умолчанию сохраняет текущее поведение (эта же
+  # ось уже используется в conveyor_sorting_mvp.wbt) — задавайте другое
+  # значение только для новых экземпляров, где нужно взмахивать в другую
+  # сторону при том же rotation.
+  field SFVec3f    hingeAxis   0 0 -1
+] {
+  Robot {
+    translation IS translation
+    rotation IS rotation
+    name IS name
+    controller "tray_controller"
+    controllerArgs IS controllerArgs
+    supervisor TRUE
+    children [
+      Receiver {
+        name "category_receiver"
+        channel 1
+      }
+      # Вывеска с категорией: Billboard/Plane+текстура здесь не встаёт
+      # (Webots не разрешает Billboard ни в children Robot, ни в children
+      # вложенного Solid) — вместо этого используется Display, тот же
+      # приём, что и result_display/laser_display в reconstruction_controller;
+      # tray_controller.py рисует на нём букву класса при старте.
+      Display {
+        name "tray_label_display"
+        width 128
+        height 128
+      }
+      HingeJoint {
+        jointParameters HingeJointParameters {
+          axis IS hingeAxis
+          anchor 0 0 0
+        }
+        device [
+          RotationalMotor {
+            name "hinge_motor"
+            maxVelocity IS maxVelocity
+            maxTorque IS maxTorque
+            minPosition 0
+            maxPosition IS deployAngle
+          }
+          PositionSensor {
+            name "hinge_sensor"
+          }
+        ]
+        endPoint Solid {
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor IS baseColor
+                roughness 0.6
+                metalness 0.2
+              }
+              geometry Mesh {
+                url [ "../assets/mechanisms/tray/visual.stl" ]
+              }
+              castShadows FALSE
+            }
+          ]
+          name "tray_arm"
+          boundingObject Pose {
+            translation IS collisionCenter
+            children [
+              Box {
+                size IS collisionSize
+              }
+            ]
+          }
+          physics Physics {
+            density -1
+            mass IS mass
+          }
+        }
+      }
+    ]
+  }
+}

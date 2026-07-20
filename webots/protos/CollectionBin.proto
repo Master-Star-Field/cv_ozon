@@ -1,0 +1,104 @@
+#VRML_SIM R2025a utf8
+
+# Статичный (без physics) открытый лоток-приёмник: пол + 3 стенки, сторона
+# локальной +Y открыта. Пол стоит вровень с локальным Z=0 — экземпляр надо
+# ставить translation.z на высоту поверхности ленты, чтобы смахнутый товар
+# соскальзывал на пол контейнера, а не падал в проём при свободном полёте.
+# Разворот проёма к ленте задаётся полем rotation экземпляра. Размер (1.0 x
+# 0.8 x 0.25 м) подобран под увеличенный (x1.8) ковш SortingTray.
+
+PROTO CollectionBin [
+  field SFVec3f    translation 0 0 0
+  field SFRotation rotation    0 0 1 0
+  field SFString   name        "collection_bin"
+  field SFColor    baseColor   0.3 0.32 0.35
+] {
+  Solid {
+    translation IS translation
+    rotation IS rotation
+    name IS name
+    children [
+      Pose {
+        translation 0 0.4 -0.01
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor IS baseColor
+              roughness 0.8
+              metalness 0.1
+            }
+            geometry Box {
+              size 1.0 0.8 0.02
+            }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0.79 0.125
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor IS baseColor
+              roughness 0.8
+              metalness 0.1
+            }
+            geometry Box {
+              size 1.0 0.02 0.25
+            }
+          }
+        ]
+      }
+      Pose {
+        translation -0.49 0.4 0.125
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor IS baseColor
+              roughness 0.8
+              metalness 0.1
+            }
+            geometry Box {
+              size 0.02 0.8 0.25
+            }
+          }
+        ]
+      }
+      Pose {
+        translation 0.49 0.4 0.125
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor IS baseColor
+              roughness 0.8
+              metalness 0.1
+            }
+            geometry Box {
+              size 0.02 0.8 0.25
+            }
+          }
+        ]
+      }
+    ]
+    name IS name
+    boundingObject Group {
+      children [
+        Pose {
+          translation 0 0.4 -0.01
+          children [ Box { size 1.0 0.8 0.02 } ]
+        }
+        Pose {
+          translation 0 0.79 0.125
+          children [ Box { size 1.0 0.02 0.25 } ]
+        }
+        Pose {
+          translation -0.49 0.4 0.125
+          children [ Box { size 0.02 0.8 0.25 } ]
+        }
+        Pose {
+          translation 0.49 0.4 0.125
+          children [ Box { size 0.02 0.8 0.25 } ]
+        }
+      ]
+    }
+  }
+}

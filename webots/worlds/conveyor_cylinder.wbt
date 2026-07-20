@@ -7,38 +7,39 @@ EXTERNPROTO "../protos/Product.proto"
 WorldInfo {
   title "Ozon reconstruction conveyor: cylinder"
   basicTimeStep 1
+  coordinateSystem "ENU"
   randomSeed 20250717
   contactProperties [
     ContactProperties {
+      material1 "default"
       material2 "product material"
-      coulombFriction [
-        1.2
-      ]
+      coulombFriction [ 1.2 ]
       bounce 0
     }
   ]
 }
 Viewpoint {
-  fieldOfView 0.72
   orientation 0.2225866536176449 0.4018237185427318 -0.8882527122659352 0.9023252803012283
   position -1.6853969269380153 1.767902190497559 1.4076103346972046
+  fieldOfView 0.72
 }
 Background {
-  skyColor [
-    1 1 1
-  ]
+  skyColor [ 1 1 1 ]
+  luminosity 1
 }
 DirectionalLight {
-  ambientIntensity 0.45
   direction 0.35 0.25 -1
   intensity 1.4
+  ambientIntensity 0.45
+  color 1 1 1
   castShadows TRUE
 }
 PointLight {
+  location 0.45 -0.35 1.25
+  intensity 0.75
+  ambientIntensity 0
   attenuation 0 0 1
   color 0.86 0.92 1
-  intensity 0.75
-  location 0.45 -0.35 1.25
   castShadows TRUE
 }
 Solid {
@@ -59,34 +60,30 @@ Solid {
   boundingObject USE FLOOR_BOX
 }
 DEF CONVEYOR ConveyorBelt {
-  hidden translation_1 -8.975282267217999e-08 -4.37286739619348e-23 0.0854975477250518
-  hidden rotation_1 -4.468854458150434e-16 -1 1.5115098392988854e-17 2.9432527526532386e-06
-  hidden linearVelocity_1 2.026095186258525e-05 -4.259593984233659e-20 -3.172880595964938e-08
-  hidden angularVelocity_1 5.260714449021351e-18 2.866159091977513e-06 6.452820513333372e-20
   name "recognition conveyor"
-  size 4 0.5 0.114
+  size 4.000000 0.500000 0.114000
   appearance PBRAppearance {
-    baseColor 0.045 0.05 0.055
+    baseColor 0.045 0.050 0.055
     roughness 0.92
     metalness 0
   }
-  speed 1
+  speed 1.000000
+  acceleration -1
+  timer 0
+  borderThickness 0.03
+  borderHeight 0.01
 }
 SensorRig {
-  translation 0 0 0.114
+  translation 0 0 0.114000
 }
 DEF PRODUCT Product {
-  hidden linearVelocity_0 0.9999730053825645 2.1034570881673816e-19 6.3987433538657476e-06
-  hidden angularVelocity_0 -5.7458035952252e-17 0.0002048519493974492 -2.2313266099131886e-18
-  translation -1.4932362752925559 -4.919025779496056e-21 0.11394410839830939
-  rotation 4.767179069502474e-14 -1 -8.240683126856798e-15 3.7541842818990095e-06
+  translation -1.55 0 0.115000
   name "cylinder"
-  visualUrl [
-    "../assets/products/cylinder/visual.stl"
-  ]
-  collisionSize 0.435 0.05 0.043
-  collisionCenter 0 0 0.0215
-  baseColor 0.76 0.28 0.16
+  visualUrl [ "../assets/products/cylinder/visual.stl" ]
+  collisionSize 0.4350000 0.0500000 0.0430000
+  collisionCenter 0.0000000 0.0000000 0.0215000
+  baseColor 0.76000 0.28000 0.16000
   roughness 0.58
-  mass 4
+  metalness 0
+  mass 4.00000
 }

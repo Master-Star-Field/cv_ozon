@@ -138,6 +138,12 @@ class ReconstructionController:
             camera.enable(CAMERA_PERIOD_MS)
         self.profiler.enable(PROFILE_PERIOD_MS)
 
+        # Транслирует итоговую категорию лоткам-отсекателям в непрерывном
+        # режиме сортировки; для одно-товарных миров реконструкции устройство
+        # присутствует (см. SensorRig.proto), но никто его не слушает.
+        self.emitter = self.robot.getDevice("category_emitter")
+        self.continuous = os.environ.get("SIMCV_WEBOTS_CONTINUOUS", "0") == "1"
+
         conveyor = self.robot.getFromDef("CONVEYOR")
         if conveyor is None:
             raise RuntimeError("В мире отсутствует DEF CONVEYOR")
@@ -391,6 +397,18 @@ class ReconstructionController:
         except Exception:
             traceback.print_exc()
             self._draw_result("ОШИБКА", ["Подробности в консоли Webots"])
+            # Раньше здесь был return без сброса состояния: в непрерывном
+            # режиме это навсегда останавливало конвейер (future/completed
+            # никогда не сбрасывались, следующий товар не сканировался
+            # вообще), а лотки ждали трансляцию класса, которая никогда не
+            # приходила. Теперь при сбое реконструкции шлём безопасный
+            # запасной класс C (реши в пользу отбраковки, а не пропуска) и
+            # сбрасываем состояние как при успехе — конвейер и очереди
+            # лотков остаются в порядке для следующего товара.
+            if self.emitter is not None:
+                self.emitter.send("C")
+            if self.continuous:
+                self._reset_for_next_item()
             return
 
         wall = perf_counter() - float(self.inference_started_wall)
@@ -421,6 +439,24 @@ class ReconstructionController:
             _save_debug, self.output, silhouettes, heightmap, recon, result,
         )
         print(f"Диагностика: {self.output}")
+
+        if self.emitter is not None:
+            self.emitter.send(result.decision.category)
+
+        if self.continuous:
+            self._reset_for_next_item()
+
+    def _reset_for_next_item(self) -> None:
+        self.future = None
+        self.completed = False
+        self.scanning = False
+        self.empty_profiles = 0
+        self.first_profile_t = None
+        self.last_profile_t = None
+        self.frames.clear()
+        self.accumulator.clear()
+        self._draw_result("ОЖИДАНИЕ", ["Ожидание следующего товара"])
+        print("[webots] Готов к следующему товару (непрерывный режим).")
 
     def run(self) -> None:
         print(

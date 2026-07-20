@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTROLLERS = (
     ROOT / "webots" / "controllers" / "reconstruction_controller",
     ROOT / "webots" / "controllers" / "rig_editor_controller",
+    ROOT / "webots" / "controllers" / "tray_controller",
+    ROOT / "webots" / "controllers" / "product_spawner",
 )
 
 
