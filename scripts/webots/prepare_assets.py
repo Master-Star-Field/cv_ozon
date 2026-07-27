@@ -35,6 +35,10 @@ PRODUCTS = [
 
 CONVEYOR_SIZE_M = (4.0, 0.5, 0.114)
 CONVEYOR_SPEED_M_S = 1.0
+# Товар появляется над полотном и опускается на него под действием физики
+# Webots. Зазор достаточно велик, чтобы падение было настоящим, но товар
+# успевал стабилизироваться до измерительной зоны.
+PRODUCT_DROP_CLEARANCE_M = 0.05
 WEBOTS_CONVEYOR_URL = (
     "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/"
     "projects/objects/factory/conveyors/protos/ConveyorBelt.proto"
@@ -202,7 +206,7 @@ def main(argv=None) -> int:
             conveyor_y=CONVEYOR_SIZE_M[1],
             conveyor_z=CONVEYOR_SIZE_M[2],
             conveyor_speed=CONVEYOR_SPEED_M_S,
-            product_z=CONVEYOR_SIZE_M[2] + 0.001,
+            product_z=CONVEYOR_SIZE_M[2] + PRODUCT_DROP_CLEARANCE_M,
             collision_x=collision["size_m"][0],
             collision_y=collision["size_m"][1],
             collision_z=collision["size_m"][2],

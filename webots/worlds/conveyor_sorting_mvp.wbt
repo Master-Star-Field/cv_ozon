@@ -73,8 +73,10 @@ DEF SPAWNER Robot {
     "5"
     "--spawn-x"
     "2.3"
+    "--spawn-y"
+    "1.0"
     "--spawn-z"
-    "0.115"
+    "0.164"
   ]
   supervisor TRUE
 }
@@ -282,90 +284,4 @@ CollectionBin {
   rotation 0 0 1 3.14159
   name "tray_c_bin"
   baseColor 0.69 0.25 0.2
-}
-Product {
-  hidden linearVelocity_0 -3.571368094995893e-07 1.279953808243143e-06 -191.24807996466927
-  hidden angularVelocity_0 -1.0946546789031118e-12 -3.033547657076732e-13 1.0438356080525776e-14
-  translation -11.919266260927206 58.7845327045819 -50824.47476393258
-  rotation 0.6949563142896904 0.1576745516530609 0.7015514642489852 0.4243805075861434
-  name "box_400_400_300_0"
-  visualUrl [
-    "../assets/products/box_400_400_300/visual.stl"
-  ]
-  collisionSize 0.401 0.4 0.3005
-  collisionCenter 0 0 0.15025
-  baseColor 0.48 0.3 0.15
-  roughness 0.58
-  mass 4
-}
-Product {
-  hidden linearVelocity_0 -2.0714979194327022e-07 3.2971175468693934e-07 -191.24815335220615
-  hidden angularVelocity_0 -4.443552110775193e-14 -2.918964805641952e-14 -4.1020869646418106e-16
-  translation -70.03447339872243 117.8969652982501 -58335.04212178083
-  rotation 0.47029765564491116 0.8814253320501114 -0.04369781590939519 2.9304510807654927
-  name "cylinder_1"
-  visualUrl [
-    "../assets/products/cylinder/visual.stl"
-  ]
-  collisionSize 0.435 0.05 0.043
-  collisionCenter 0 0 0.0215
-  baseColor 0.76 0.28 0.16
-  roughness 0.58
-  mass 4
-}
-Product {
-  translation 2.6434371578756553 0.04654737132482561 -0.05500556812499999
-  rotation -7.780675657981717e-17 -9.975669326765886e-17 -1 -0.24132197630944408
-  name "plate_2"
-  visualUrl [
-    "../assets/products/plate/visual.stl"
-  ]
-  collisionSize 0.209511 0.2094368 0.0265267
-  collisionCenter 0 0 0.0132634
-  baseColor 0.86 0.86 0.82
-  roughness 0.58
-  mass 0.45
-}
-Product {
-  hidden linearVelocity_0 -3.269943959195091e-07 1.4441894709976682e-06 -191.2480775718346
-  hidden angularVelocity_0 -2.0505599613334e-12 1.2074962057743397e-13 1.935510967107877e-13
-  translation -10.329734811878456 65.8117039854985 -50718.050327159166
-  rotation -0.8999299508529569 0.10114981861124496 0.42414006855366393 -0.4693461794238045
-  name "box_400_400_300_0(1)"
-  visualUrl [
-    "../assets/products/box_400_400_300/visual.stl"
-  ]
-  collisionSize 0.401 0.4 0.3005
-  collisionCenter 0 0 0.15025
-  baseColor 0.48 0.3 0.15
-  roughness 0.58
-  mass 4
-}
-Product {
-  translation 1.239673077958986 0.013069065625372151 -0.05552762128635131
-  rotation -1.712605692305134e-06 -0.13732873929711997 0.9905255258498544 0.034687306585711855
-  name "plate_2(1)"
-  visualUrl [
-    "../assets/products/plate/visual.stl"
-  ]
-  collisionSize 0.209511 0.2094368 0.0265267
-  collisionCenter 0 0 0.0132634
-  baseColor 0.86 0.86 0.82
-  roughness 0.58
-  mass 0.45
-}
-Product {
-  hidden linearVelocity_0 8.861569644958996e-06 -0.00041509102767691363 -1.7439401608615538e-05
-  hidden angularVelocity_0 0.0041042670032339 0.0001225368067768977 -0.00035611071940389516
-  translation 3.629402566679021 -0.007322608157764606 0.06576876499729778
-  rotation -0.23493094688146854 0.9221957923984822 0.30718458730853004 0.009125205002908872
-  name "cylinder_4"
-  visualUrl [
-    "../assets/products/cylinder/visual.stl"
-  ]
-  collisionSize 0.435 0.05 0.043
-  collisionCenter 0 0 0.0215
-  baseColor 0.76 0.28 0.16
-  roughness 0.58
-  mass 4
 }

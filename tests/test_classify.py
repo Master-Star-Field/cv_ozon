@@ -18,6 +18,13 @@ def test_size_fits_sorted_comparison():
     assert fits
 
 
+def test_regulation_size_boundaries():
+    assert classify.size_fits(np.array([10.0, 10.0, 2.0]))[0]
+    assert not classify.size_fits(np.array([10.0, 10.0, 1.9]))[0]
+    assert classify.size_fits(np.array([450.0, 320.0, 320.0]))[0]
+    assert not classify.size_fits(np.array([450.1, 320.0, 320.0]))[0]
+
+
 def test_size_priority_over_shape():
     # круглый, но негабаритный -> C (габариты в приоритете)
     dec = classify.classify(np.array([500.0, 100.0, 100.0]), max_K=0.99)
@@ -39,7 +46,9 @@ EXPECTED = {
     "Короб 400х400х300": "C",
     "ЛанчБокс": "B",
     "Пуфик": "C",
-    "Ручка": "C",
+    # При регламентном минимуме 10×10×2 мм габариты 148.5×13.1×9.0 проходят;
+    # круглое сечение K≈0.986 переводит товар в D.
+    "Ручка": "D",
     "Тарелка": "D",
     "Цилиндр": "D",
     "Шлем": "D",

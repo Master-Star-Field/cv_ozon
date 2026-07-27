@@ -77,7 +77,7 @@ SensorRig {
   translation 0 0 0.114000
 }
 DEF PRODUCT Product {
-  translation -1.55 0 0.115000
+  translation -1.55 0 0.164000
   name "pouf"
   visualUrl [ "../assets/products/pouf/visual.stl" ]
   collisionSize 0.4889046 0.4889046 0.2640000

@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 CATALOG_PATH = ROOT / "webots" / "assets" / "products" / "catalog.json"
 
 PRODUCT_TEMPLATE = """Product {{
-  translation {x:.6f} 0 {z:.6f}
+  translation {x:.6f} {y:.6f} {z:.6f}
   name "{name}"
   visualUrl [ "../assets/products/{slug}/visual.stl" ]
   collisionSize {cx:.7f} {cy:.7f} {cz:.7f}
@@ -72,7 +72,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--interval", type=float, default=12.0, help="с между спаунами")
     parser.add_argument("--count", type=int, default=5, help="всего спаунов, потом остановиться")
     parser.add_argument("--spawn-x", type=float, default=-4.0, help="мировая X точки появления")
-    parser.add_argument("--spawn-z", type=float, default=0.115, help="мировая Z точки появления")
+    parser.add_argument("--spawn-y", type=float, default=0.0, help="мировая Y точки появления")
+    parser.add_argument(
+        "--spawn-z", type=float, default=0.164,
+        help="мировая Z нижней точки товара; 0.164 даёт падение 50 мм на ленту",
+    )
     return parser.parse_args()
 
 
@@ -102,6 +106,7 @@ class ProductSpawner:
         collision = meta["collision"]
         vrml = PRODUCT_TEMPLATE.format(
             x=self.args.spawn_x,
+            y=self.args.spawn_y,
             z=self.args.spawn_z,
             name=f"{slug}_{self.spawned}",
             slug=slug,
@@ -114,7 +119,8 @@ class ProductSpawner:
         self.spawned += 1
         print(
             f"[product_spawner] #{self.spawned}/{self.args.count} "
-            f"slug={slug} x={self.args.spawn_x:.2f}"
+            f"slug={slug} xyz=({self.args.spawn_x:.2f}, "
+            f"{self.args.spawn_y:.2f}, {self.args.spawn_z:.3f})"
         )
 
     def _discover_products(self) -> None:

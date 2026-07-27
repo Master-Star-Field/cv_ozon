@@ -87,6 +87,16 @@ def main(argv=None) -> int:
             color_threshold=config.RECON.segmentation_color_threshold,
             soft_width=config.RECON.segmentation_soft_width,
             roi_margin_px=config.RECON.segmentation_roi_margin_px,
+            min_component_px=config.RECON.segmentation_min_component_px,
+            require_laser_component_support=(
+                config.RECON.segmentation_require_laser_component_support
+            ),
+            component_support_margin_px=(
+                config.RECON.segmentation_component_support_margin_px
+            ),
+            min_laser_support_px=(
+                config.RECON.segmentation_min_laser_support_px
+            ),
         )
     rows = []
     for path in files:

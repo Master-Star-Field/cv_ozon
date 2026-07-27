@@ -29,6 +29,9 @@ class BackgroundSegmenter:
     soft_width: float = 5.0
     roi_margin_px: int = 10
     min_component_px: int = 24
+    require_laser_component_support: bool = True
+    component_support_margin_px: int = 3
+    min_laser_support_px: int = 1
 
     def _laser_geometry(
         self, reading: RGBReading, heightmap: HeightmapReading,
@@ -222,14 +225,37 @@ class BackgroundSegmenter:
         if prior_area and np.count_nonzero(mask) < 0.65 * prior_area:
             mask |= laser_prior.astype(np.uint8)
 
-        # Оставляем достаточно крупные компоненты внутри области, заданной
-        # лазером. Несколько компонент допустимы для ручек, отверстий и
-        # раздельных видимых частей.
+        # ROI является выпуклой оболочкой и сам по себе может захватить
+        # следующий товар. Поэтому компонента относится к текущему товару,
+        # только если пересекает проекцию его лазерного footprint.
+        component_support = (
+            laser_prior.astype(np.uint8) | laser_seed.astype(np.uint8)
+        )
+        support_margin = max(0, int(self.component_support_margin_px))
+        if support_margin:
+            support_kernel = cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE,
+                (2 * support_margin + 1, 2 * support_margin + 1),
+            )
+            component_support = cv2.dilate(
+                component_support, support_kernel
+            )
+        component_support = component_support.astype(bool)
+        min_support = max(1, int(self.min_laser_support_px))
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
         clean = np.zeros_like(mask)
         for label in range(1, count):
-            if stats[label, cv2.CC_STAT_AREA] >= int(self.min_component_px):
-                clean[labels == label] = 1
+            component = labels == label
+            area_ok = stats[label, cv2.CC_STAT_AREA] >= int(
+                self.min_component_px
+            )
+            support_px = np.count_nonzero(component & component_support)
+            support_ok = (
+                not self.require_laser_component_support
+                or support_px >= min_support
+            )
+            if area_ok and support_ok:
+                clean[component] = 1
         mask = clean
 
         inside = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)

@@ -8,6 +8,7 @@
     reconstruct     — сетка свидетельств и визуальная оболочка
     reconstruction/ — разреженное уточнение поверхности
     estimate        — OBB, сечения и K
+    topview         — классическая круглость силуэта верхней камеры
     geometry        — критерий K = r/R
     classify        — правила B/C/D
     sensors/        — общий интерфейс текущих датчиков
@@ -15,4 +16,7 @@
     scene / viz     — визуализация PyVista
 """
 
-__all__ = ["config", "geometry", "classify", "groundtruth", "meshio", "pipeline"]
+__all__ = [
+    "config", "geometry", "classify", "groundtruth", "meshio", "pipeline",
+    "topview",
+]

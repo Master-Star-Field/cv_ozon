@@ -74,6 +74,21 @@ def test_moving_heightmap():
     assert np.nanmax(result.height) == 12.0
 
 
+def test_profiler_threshold_keeps_two_millimeter_product():
+    acc = ProfileAccumulator(
+        belt_z_mm=0.0,
+        object_threshold_mm=0.5,
+        y_min_mm=-5.0,
+        y_max_mm=5.0,
+    )
+    y = np.array([-1.0, 0.0, 1.0])
+    z = np.array([0.49, 2.0, 0.51])
+
+    mask = acc.object_mask(y, z)
+
+    assert mask.tolist() == [False, True, True]
+
+
 def test_single_layer_lidar_fan_maps_to_flat_belt():
     fov = 0.2
     height = 5.0

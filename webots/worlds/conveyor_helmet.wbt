@@ -77,7 +77,7 @@ SensorRig {
   translation 0 0 0.114000
 }
 DEF PRODUCT Product {
-  translation -1.55 0 0.115000
+  translation -1.55 0 0.164000
   name "helmet"
   visualUrl [ "../assets/products/helmet/visual.stl" ]
   collisionSize 0.2795533 0.3562737 0.2970632

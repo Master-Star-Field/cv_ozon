@@ -114,6 +114,9 @@ class LaserConfig:
     # 0.5 мм — практичный штатный компромисс; нативные 0.2 мм доступны в HQ.
     grid_step: tuple[float, float] = (0.5, 0.5)  # (вдоль X, поперёк Y), мм
     height_noise_std: float = 0.15  # шум по высоте, мм
+    # Порог отделения товара от пустой ленты. 0.5 мм соответствует примерно
+    # 3.3 sigma штатного шума и оставляет уверенный запас для высоты 2 мм.
+    object_threshold_mm: float = 0.5
     max_height: float = 520.0       # верхняя граница измерения, мм
 
 
@@ -136,6 +139,25 @@ NOISE = NoiseConfig()
 
 
 @dataclass
+class TopViewConfig:
+    """Параметры классической круглости по верхней RGB-камере."""
+
+    enabled: bool = True
+    camera_name: str = "cam_top"
+    min_contour_area_px: float = 100.0
+    min_diameter_px: float = 12.0
+    min_component_dominance: float = 0.85
+    max_aspect_ratio: float = 1.18
+    min_compactness: float = 0.78
+    min_solidity: float = 0.95
+    max_radial_cv: float = 0.10
+    max_center_offset_ratio: float = 0.12
+
+
+TOP_VIEW = TopViewConfig()
+
+
+@dataclass
 class ReconConfig:
     carve_width: int = 1224          # половина нативной ширины камеры
     silhouette_tolerance_px: float = 0.75  # субпиксельная ошибка границы
@@ -145,6 +167,13 @@ class ReconConfig:
     segmentation_color_threshold: float = 16.0  # цветовая мера Lab, 8 бит
     segmentation_soft_width: float = 5.0
     segmentation_roi_margin_px: int = 10
+    segmentation_min_component_px: int = 24
+    segmentation_require_laser_component_support: bool = True
+    # Компонента RGB-маски относится к текущему товару, только если пересекает
+    # проекцию его лазерного профиля. Допуск компенсирует малую ошибку
+    # синхронизации и калибровки камеры относительно профилометра.
+    segmentation_component_support_margin_px: int = 3
+    segmentation_min_laser_support_px: int = 1
     adaptive_step_mm: float = 1.0     # шаг локального уточнения поверхности
     auto_refine_k_margin: float = 0.05  # зона неопределённости у порога K
     auto_refine_max_blocks: int = 120   # ограничение задержки автоматического режима

@@ -16,6 +16,7 @@ from shapely.geometry import MultiPolygon
 from . import classify, geometry
 from .reconstruct import Reconstruction
 from .sensors.base import HeightmapReading
+from .topview import TopViewRoundness
 
 
 # Политика устойчивости сенсорной оценки. Формальный порог K находится только
@@ -39,6 +40,8 @@ class Estimate:
     is_round: bool
     decision: classify.Decision
     axis_runs: list[int] = field(default_factory=list)
+    top_view_K: float = 0.0
+    top_view_round: bool = False
 
     def summary(self) -> str:
         sd = self.decision.dims_sorted
@@ -50,9 +53,22 @@ class Estimate:
                 f"{self.obb_dims[2]:.1f} мм",
                 f"Отсортировано: {sd[0]:.1f} / {sd[1]:.1f} / {sd[2]:.1f} мм",
                 f"max K = {self.max_K:.3f}; круг в сечении: {self.is_round}",
+                (
+                    f"Верхняя камера: K={self.top_view_K:.3f}; "
+                    f"круг={self.top_view_round}"
+                ),
                 f"Категория: {self.decision.category} — {self.decision.zone_desc}",
             ]
         )
+
+
+@dataclass(frozen=True)
+class ProfilerFootprintMeasurement:
+    """Нативное метрическое измерение footprint профилометром."""
+
+    dims: np.ndarray
+    occupancy: np.ndarray
+    rectangle_world: np.ndarray
 
 
 def _slice_polygon(mask2d: np.ndarray, voxel: float):
@@ -114,6 +130,81 @@ def dims_from_heightmap(hm: HeightmapReading) -> np.ndarray:
     y_ext = (ys[yi[-1]] - ys[yi[0]]) + dy
     z_ext = float(np.nanmax(H))
     return np.array([x_ext, y_ext, z_ext])
+
+
+def measure_profiler_footprint(
+    hm: HeightmapReading,
+) -> ProfilerFootprintMeasurement:
+    """Измерить X/Y по нативному контуру профиля, Z — по его высоте.
+
+    Координаты центров отсчётов уже метрические: X задаётся энкодером, Y —
+    геометрией лазерной линии. Дополнительного округления или повторной
+    дискретизации здесь нет.
+    """
+    valid = np.isfinite(hm.height)
+    if not valid.any():
+        return ProfilerFootprintMeasurement(
+            dims=np.zeros(3),
+            occupancy=np.zeros((0, 0), dtype=np.uint8),
+            rectangle_world=np.empty((0, 2), dtype=float),
+        )
+
+    mask = valid.astype(np.uint8)
+    contours, _ = cv2.findContours(
+        mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    if not contours:
+        return ProfilerFootprintMeasurement(
+            dims=np.zeros(3),
+            occupancy=mask,
+            rectangle_world=np.empty((0, 2), dtype=float),
+        )
+
+    pixel_points = np.vstack([contour.reshape(-1, 2) for contour in contours])
+    world_points = np.column_stack((
+        hm.x_coords[pixel_points[:, 0]],
+        hm.y_coords[pixel_points[:, 1]],
+    )).astype(np.float32)
+
+    dx = (
+        abs(float(np.median(np.diff(hm.x_coords))))
+        if len(hm.x_coords) > 1 else 0.0
+    )
+    dy = (
+        abs(float(np.median(np.diff(hm.y_coords))))
+        if len(hm.y_coords) > 1 else 0.0
+    )
+    if len(world_points) >= 3:
+        center, (width, length), angle_deg = cv2.minAreaRect(world_points)
+        angle = np.deg2rad(float(angle_deg))
+        # minAreaRect проходит через центры крайних отсчётов. Добавляем
+        # проекцию одной нативной ячейки на обе оси прямоугольника.
+        width += abs(np.cos(angle)) * dx + abs(np.sin(angle)) * dy
+        length += abs(np.sin(angle)) * dx + abs(np.cos(angle)) * dy
+        rectangle_world = cv2.boxPoints(
+            (center, (float(width), float(length)), float(angle_deg))
+        ).astype(float)
+    else:
+        spans = np.ptp(world_points, axis=0) if len(world_points) else np.zeros(2)
+        width, length = float(spans[0] + dx), float(spans[1] + dy)
+        lo = world_points.min(axis=0) - 0.5 * np.array([dx, dy])
+        hi = world_points.max(axis=0) + 0.5 * np.array([dx, dy])
+        rectangle_world = np.array([
+            [lo[0], lo[1]], [hi[0], lo[1]],
+            [hi[0], hi[1]], [lo[0], hi[1]],
+        ])
+
+    height = float(np.nanmax(hm.height))
+    return ProfilerFootprintMeasurement(
+        dims=np.array([width, length, height]),
+        occupancy=mask,
+        rectangle_world=rectangle_world,
+    )
+
+
+def profiler_dims_from_heightmap(hm: HeightmapReading) -> np.ndarray:
+    """Вернуть габариты из нативных метрических отсчётов профилометра."""
+    return measure_profiler_footprint(hm).dims
 
 
 def _fit_circle_kasa(x: np.ndarray, y: np.ndarray):
@@ -276,6 +367,7 @@ def estimate(
     do_roundness: bool = True,
     min_area: float = MIN_SECTION_AREA_MM2,
     max_slices_per_axis: int = 40,
+    top_view: TopViewRoundness | None = None,
 ) -> Estimate:
     occ = recon.occ
     voxel = recon.voxel
@@ -298,7 +390,9 @@ def estimate(
     if not do_roundness or not obb_size_ok:
         decision = classify.classify(obb, 0.0)
         return Estimate(aabb_dims=aabb, obb_dims=obb, max_K=0.0,
-                        is_round=False, decision=decision, axis_runs=[])
+                        is_round=False, decision=decision, axis_runs=[],
+                        top_view_K=(top_view.K if top_view else 0.0),
+                        top_view_round=(top_view.is_round if top_view else False))
 
     # «Круг в сечении» — r/R полного сечения визуальной оболочки.
     # Это корректная метрика (в отличие от подгонки только верхней дуги, которая
@@ -337,6 +431,13 @@ def estimate(
             is_round = True
             max_K = max(max_K, hm_K)
 
+    # Верхняя камера даёт независимое классическое 2D-свидетельство. Оно
+    # только подтверждает круг при строгом согласии нескольких контурных
+    # признаков; отрицательный результат не отменяет 3D- или laser evidence.
+    if top_view is not None and top_view.is_round:
+        is_round = True
+        max_K = max(max_K, top_view.K)
+
     # Поверхность режется в собственных осях OBB и потому инвариантна к
     # поворотам товара. Проверяем любой отрицательный результат допустимого
     # размера: прежний отсев в мировых осях терял повёрнутые диски и тела
@@ -360,6 +461,8 @@ def estimate(
         is_round=is_round,
         decision=decision,
         axis_runs=axis_runs,
+        top_view_K=(top_view.K if top_view else 0.0),
+        top_view_round=(top_view.is_round if top_view else False),
     )
 
 

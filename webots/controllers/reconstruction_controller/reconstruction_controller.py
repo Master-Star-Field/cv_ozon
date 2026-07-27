@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from simcv import config
-from simcv.pipeline import infer_readings
+from simcv import config, estimate
+from simcv.pipeline import heightmap_size_decision, infer_readings
 from simcv.segmentation import BackgroundSegmenter
 from simcv.webots_adapter import (
     ProfileAccumulator,
@@ -47,6 +47,7 @@ LASER_DISPLAY_PERIOD_MS = 20
 WEBOTS_AUTO_REFINE_K_MARGIN = 0.10
 
 TIMING_NAMES = {
+    "size_gate": "проверка габаритов",
     "reconstruct": "грубая реконструкция",
     "estimate": "оценка габаритов",
     "refine": "уточнение",
@@ -96,12 +97,25 @@ def _save_debug(folder: Path, silhouettes, heightmap, recon, result) -> None:
         category=result.decision.category,
         aabb_dims=result.aabb_dims,
         obb_dims=result.obb_dims,
+        top_view_K=result.top_view_K,
+        top_view_round=result.top_view_round,
     )
 
 
 def _inference_job(segmenter, current, backgrounds, heightmap):
     """Выполнить вычислительный тракт в рабочем потоке."""
     started = perf_counter()
+    _, _, size_decision = heightmap_size_decision(heightmap)
+    if not size_decision.fits_size:
+        timings = {"сегментация": 0.0}
+        recon, result = infer_readings(
+            [heightmap],
+            refinement="off",
+            timings=timings,
+        )
+        timings["всего"] = perf_counter() - started
+        return [], heightmap, recon, result, timings
+
     segmentation_started = perf_counter()
     silhouettes = [
         segmenter.segment(frame, background, heightmap)
@@ -130,6 +144,12 @@ class ReconstructionController:
         self.profiler = self.robot.getDevice("laser_profile")
         self.laser_display = self.robot.getDevice("laser_display")
         self.result_display = self.robot.getDevice("result_display")
+        self.top_roundness_display = self.robot.getDevice(
+            "top_roundness_display"
+        )
+        self.size_measurement_display = self.robot.getDevice(
+            "size_measurement_display"
+        )
         self.camera_nodes = [
             self._node_in_rig(name) for name in CAMERA_PROTO_DEFS
         ]
@@ -157,17 +177,27 @@ class ReconstructionController:
             color_threshold=config.RECON.segmentation_color_threshold,
             soft_width=config.RECON.segmentation_soft_width,
             roi_margin_px=config.RECON.segmentation_roi_margin_px,
+            min_component_px=config.RECON.segmentation_min_component_px,
+            require_laser_component_support=(
+                config.RECON.segmentation_require_laser_component_support
+            ),
+            component_support_margin_px=(
+                config.RECON.segmentation_component_support_margin_px
+            ),
+            min_laser_support_px=(
+                config.RECON.segmentation_min_laser_support_px
+            ),
         )
         self.accumulator = ProfileAccumulator(
             belt_z_mm=0.0,
-            object_threshold_mm=1.5,
+            object_threshold_mm=config.LASER.object_threshold_mm,
             x_step_mm=(
                 self.conveyor_speed_mm_s * PROFILE_PERIOD_MS / 1000.0
             ),
-            y_step_mm=0.2,
+            y_step_mm=config.LASER.x_resolution,
             y_min_mm=-0.5 * self.belt_width_mm,
             y_max_mm=0.5 * self.belt_width_mm,
-            uncertainty_mm=0.15,
+            uncertainty_mm=config.LASER.height_noise_std,
         )
 
         self.background_frames: list[list[np.ndarray]] = []
@@ -192,6 +222,16 @@ class ReconstructionController:
         self.last_profile_t: float | None = None
         self.step_index = 0
         self._draw_result("ОЖИДАНИЕ", ["Калибровка пустой ленты"])
+        self._draw_diagnostic_message(
+            self.top_roundness_display,
+            "TOP VIEW ROUNDNESS",
+            "Waiting for an object",
+        )
+        self._draw_diagnostic_message(
+            self.size_measurement_display,
+            "PROFILER DIMENSIONS",
+            "Waiting for a laser profile",
+        )
 
     def _node_in_rig(self, def_name: str):
         """Найти датчик в PROTO или в раскрытом калибровочном мире."""
@@ -304,6 +344,164 @@ class ReconstructionController:
         for index, line in enumerate(lines):
             display.drawText(line, 12, 42 + 23 * index)
 
+    @staticmethod
+    def _draw_diagnostic_message(display, title: str, message: str) -> None:
+        """Показать нейтральную заставку диагностического overlay."""
+        image = np.full(
+            (display.getHeight(), display.getWidth(), 3), 248, dtype=np.uint8
+        )
+        cv2.putText(
+            image, title, (20, 42), cv2.FONT_HERSHEY_SIMPLEX,
+            0.9, (25, 25, 25), 2, cv2.LINE_AA,
+        )
+        cv2.putText(
+            image, message, (20, 82), cv2.FONT_HERSHEY_SIMPLEX,
+            0.62, (80, 80, 80), 1, cv2.LINE_AA,
+        )
+        ReconstructionController._show_rgb(display, image)
+
+    def _show_top_roundness(
+        self, silhouettes, result,
+    ) -> None:
+        """Показать кадр сверху, маску, контур и решение круглости."""
+        reading = next(
+            (
+                item for item in silhouettes
+                if item.name == config.TOP_VIEW.camera_name
+            ),
+            None,
+        )
+        if reading is None or reading.source_rgb is None:
+            self._draw_diagnostic_message(
+                self.top_roundness_display,
+                "TOP VIEW ROUNDNESS",
+                (
+                    "Skipped: category C from size grid"
+                    if result.decision.category == "C"
+                    else "Top camera mask is unavailable"
+                ),
+            )
+            return
+
+        image = reading.source_rgb.copy()
+        mask = reading.mask.astype(bool)
+        overlay = image.astype(np.float32)
+        overlay[mask] = (
+            0.68 * overlay[mask]
+            + 0.32 * np.array([235.0, 55.0, 45.0], dtype=np.float32)
+        )
+        image = np.clip(overlay, 0, 255).astype(np.uint8)
+        contours, _ = cv2.findContours(
+            reading.mask.astype(np.uint8),
+            cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE,
+        )
+        contour_color = (
+            (35, 210, 70) if result.top_view_round else (255, 185, 35)
+        )
+        cv2.drawContours(image, contours, -1, contour_color, 3)
+        cv2.rectangle(image, (0, 0), (image.shape[1], 76), (248, 248, 248), -1)
+        cv2.putText(
+            image, "TOP VIEW ROUNDNESS", (14, 28),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.72, (20, 20, 20), 2, cv2.LINE_AA,
+        )
+        status = "ROUND" if result.top_view_round else "NOT CONFIRMED"
+        cv2.putText(
+            image, f"K={result.top_view_K:.3f}  {status}", (14, 59),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.68, contour_color, 2, cv2.LINE_AA,
+        )
+        self._show_rgb(self.top_roundness_display, image)
+
+    def _show_profiler_dimensions(self, heightmap, result) -> None:
+        """Показать нативные отсчёты, контур и измеренные габариты."""
+        measurement = estimate.measure_profiler_footprint(heightmap)
+        display = self.size_measurement_display
+        canvas = np.full(
+            (display.getHeight(), display.getWidth(), 3), 248, dtype=np.uint8
+        )
+        occupancy = measurement.occupancy
+        if not occupancy.size or not np.any(occupancy):
+            self._draw_diagnostic_message(
+                display, "PROFILER DIMENSIONS", "No measured object points"
+            )
+            return
+
+        plot_left, plot_top = 20, 92
+        plot_width = display.getWidth() - 40
+        plot_height = display.getHeight() - plot_top - 20
+        scale = min(
+            plot_width / max(occupancy.shape[1], 1),
+            plot_height / max(occupancy.shape[0], 1),
+        )
+        scaled_width = max(1, int(round(occupancy.shape[1] * scale)))
+        scaled_height = max(1, int(round(occupancy.shape[0] * scale)))
+        cell_image = np.full(
+            (occupancy.shape[0], occupancy.shape[1], 3), 235, dtype=np.uint8
+        )
+        cell_image[occupancy.astype(bool)] = (55, 125, 215)
+        resized = cv2.resize(
+            cell_image, (scaled_width, scaled_height),
+            interpolation=cv2.INTER_NEAREST,
+        )
+        x0 = plot_left + (plot_width - scaled_width) // 2
+        y0 = plot_top + (plot_height - scaled_height) // 2
+        canvas[y0:y0 + scaled_height, x0:x0 + scaled_width] = resized
+
+        contours, _ = cv2.findContours(
+            occupancy, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        scaled_contours = [
+            np.rint(contour.astype(float) * scale + np.array([x0, y0]))
+            .astype(np.int32)
+            for contour in contours
+        ]
+        cv2.drawContours(canvas, scaled_contours, -1, (15, 70, 145), 2)
+        if len(measurement.rectangle_world) == 4:
+            x_span = max(float(np.ptp(heightmap.x_coords)), 1e-9)
+            y_span = max(float(np.ptp(heightmap.y_coords)), 1e-9)
+            rectangle_cells = np.column_stack((
+                (
+                    measurement.rectangle_world[:, 0]
+                    - float(heightmap.x_coords[0])
+                ) / x_span * max(occupancy.shape[1] - 1, 1),
+                (
+                    measurement.rectangle_world[:, 1]
+                    - float(heightmap.y_coords[0])
+                ) / y_span * max(occupancy.shape[0] - 1, 1),
+            ))
+            rectangle = np.rint(
+                rectangle_cells * scale + np.array([x0, y0])
+            ).astype(np.int32)
+            cv2.polylines(
+                canvas, [rectangle], True, (25, 190, 65), 3, cv2.LINE_AA
+            )
+
+        width, length, height = measurement.dims
+        cv2.putText(
+            canvas, "PROFILER DIMENSIONS", (20, 32),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.82, (20, 20, 20), 2, cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            (
+                f"XY={width:.1f} x {length:.1f} mm   H={height:.1f} mm   "
+                f"sampling={self.accumulator.x_step_mm:g} x "
+                f"{self.accumulator.y_step_mm:g} mm"
+            ),
+            (20, 64), cv2.FONT_HERSHEY_SIMPLEX,
+            0.56, (40, 40, 40), 1, cv2.LINE_AA,
+        )
+        category_color = (
+            (205, 40, 35)
+            if result.decision.category == "C" else (25, 145, 55)
+        )
+        cv2.putText(
+            canvas, f"CATEGORY {result.decision.category}", (470, 32),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.64, category_color, 2, cv2.LINE_AA,
+        )
+        self._show_rgb(display, canvas)
+
     def _open_reconstruction_window(self, recon, result) -> None:
         """Открыть неблокирующее окно восстановленной поверхности."""
         if not self.show_reconstruction_window:
@@ -383,6 +581,16 @@ class ReconstructionController:
             heightmap,
         )
         self._draw_result("РАСЧЁТ", ["Лента продолжает движение"])
+        self._draw_diagnostic_message(
+            self.top_roundness_display,
+            "TOP VIEW ROUNDNESS",
+            "Computing",
+        )
+        self._draw_diagnostic_message(
+            self.size_measurement_display,
+            "PROFILER DIMENSIONS",
+            "Computing native laser contour",
+        )
         print(
             "[webots] Асинхронный расчёт запущен: "
             f"кадр={frame_t:.3f} с, профилей={len(self.accumulator.profiles)}"
@@ -421,6 +629,8 @@ class ReconstructionController:
             f"Задержка: {wall:.3f} с",
             f"Путь за расчёт: {travel:.0f} мм",
         ])
+        self._show_top_roundness(silhouettes, result)
+        self._show_profiler_dimensions(heightmap, result)
         print("\n=== РЕКОНСТРУКЦИЯ ПО ДАТЧИКАМ WEBOTS ===")
         print(result.summary())
         print(
@@ -456,6 +666,16 @@ class ReconstructionController:
         self.frames.clear()
         self.accumulator.clear()
         self._draw_result("ОЖИДАНИЕ", ["Ожидание следующего товара"])
+        self._draw_diagnostic_message(
+            self.top_roundness_display,
+            "TOP VIEW ROUNDNESS",
+            "Waiting for the next object",
+        )
+        self._draw_diagnostic_message(
+            self.size_measurement_display,
+            "PROFILER DIMENSIONS",
+            "Waiting for the next object",
+        )
         print("[webots] Готов к следующему товару (непрерывный режим).")
 
     def run(self) -> None:

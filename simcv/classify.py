@@ -12,7 +12,7 @@ import numpy as np
 from .geometry import K_THRESHOLD
 
 # Пороги габаритов, мм (отсортированы по убыванию).
-DIM_MIN = np.array([10.0, 10.0, 10.0])
+DIM_MIN = np.array([10.0, 10.0, 2.0])
 DIM_MAX = np.array([450.0, 320.0, 320.0])
 
 @dataclass
@@ -65,7 +65,7 @@ def classify(dims: np.ndarray, max_K: float) -> Decision:
     K_margin = float(max_K - K_THRESHOLD)
 
     if not fits:
-        cat, reason = "C", "габариты вне диапазона [10×10×10 ; 450×320×320] мм"
+        cat, reason = "C", "габариты вне диапазона [10×10×2 ; 450×320×320] мм"
     elif is_round:
         cat, reason = "D", f"круг в сечении (K={max_K:.3f} > {K_THRESHOLD})"
     else:

@@ -106,7 +106,8 @@ DEF SPAWNER Robot {
     "--interval" "12"
     "--count" "5"
     "--spawn-x" "0.3"
-    "--spawn-z" "0.115"
+    "--spawn-y" "0"
+    "--spawn-z" "0.164"
   ]
   supervisor TRUE
 }

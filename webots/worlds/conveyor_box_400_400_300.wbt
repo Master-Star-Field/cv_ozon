@@ -77,7 +77,7 @@ SensorRig {
   translation 0 0 0.114000
 }
 DEF PRODUCT Product {
-  translation -1.55 0 0.115000
+  translation -1.55 0 0.164000
   name "box_400_400_300"
   visualUrl [ "../assets/products/box_400_400_300/visual.stl" ]
   collisionSize 0.4010000 0.4000000 0.3005000

@@ -7,8 +7,12 @@ from typing import Literal
 
 import numpy as np
 
-from . import classify, config, estimate, geometry, groundtruth, meshio, reconstruct
+from . import (
+    classify, config, estimate, geometry, groundtruth, meshio, reconstruct,
+    topview,
+)
 from .sensors.base import Reading, WorldState, build_default_rig
+from .reconstruct import Reconstruction
 
 RefinementPolicy = Literal["off", "auto", "always"]
 CameraInput = Literal["masks", "rgb-segmented"]
@@ -42,6 +46,49 @@ def needs_surface_refinement(
     )
 
 
+def heightmap_size_decision(heightmap):
+    """Вернуть AABB, ориентированные габариты и решение только по размерам."""
+    aabb = estimate.dims_from_heightmap(heightmap)
+    oriented = estimate.profiler_dims_from_heightmap(heightmap)
+    return aabb, oriented, classify.classify(oriented, 0.0)
+
+
+def _size_only_result(heightmap, aabb, oriented, decision):
+    """Сформировать результат категории C без камер и visual hull."""
+    valid = np.isfinite(heightmap.height)
+    yi, xi = np.where(valid)
+    measured = np.column_stack((
+        heightmap.x_coords[xi],
+        heightmap.y_coords[yi],
+        heightmap.height[yi, xi],
+    ))
+    origin = np.array([
+        float(heightmap.x_coords[0]) if len(heightmap.x_coords) else 0.0,
+        float(heightmap.y_coords[0]) if len(heightmap.y_coords) else 0.0,
+        0.0,
+    ])
+    recon = Reconstruction(
+        origin=origin,
+        voxel=float(config.RECON.voxel_coarse_mm),
+        occ=np.zeros((1, 1, 1), dtype=bool),
+        points=np.empty((0, 3), dtype=float),
+        surface_points=np.empty((0, 3), dtype=float),
+        surface_normals=np.empty((0, 3), dtype=float),
+        surface_faces=np.empty((0, 3), dtype=np.int64),
+        measured_points=measured,
+        refinement_status="skipped_size_gate",
+    )
+    result = estimate.Estimate(
+        aabb_dims=aabb,
+        obb_dims=oriented,
+        max_K=0.0,
+        is_round=False,
+        decision=decision,
+        axis_runs=[],
+    )
+    return recon, result
+
+
 def infer_readings(
     readings: list[Reading],
     *,
@@ -52,15 +99,37 @@ def infer_readings(
 ):
     """Построить геометрию и категорию только из показаний датчиков.
 
-    ``auto`` сначала выполняет быстрый coarse-проход и уточняет уже построенное
-    поле только для отрицательного решения около формального порога K. Для C по
-    габаритам уточнение не влияет на маршрут и не запускается.
+    Сначала проверяются ориентированные габариты карты высот. Если они дают
+    категорию C, камеры и трёхмерная реконструкция не нужны. ``auto`` для
+    остальных товаров выполняет быстрый coarse-проход и уточняет поле только
+    для отрицательного решения около формального порога K.
     """
     if refinement not in ("off", "auto", "always"):
         raise ValueError(f"Неизвестная refinement policy: {refinement}")
     heightmap = next(r for r in readings if r.kind == "heightmap")
-    aabb = estimate.dims_from_heightmap(heightmap)
-    size_ok, _ = classify.size_fits(aabb)
+    gate_started = perf_counter()
+    aabb, oriented, size_decision = heightmap_size_decision(heightmap)
+    size_ok = size_decision.fits_size
+    if timings is not None:
+        timings["size_gate"] = perf_counter() - gate_started
+    if not size_ok:
+        if timings is not None:
+            timings["reconstruct"] = 0.0
+            timings["estimate"] = 0.0
+            timings["refine"] = 0.0
+            timings["reestimate"] = 0.0
+        return _size_only_result(
+            heightmap, aabb, oriented, size_decision
+        )
+
+    top_view = (
+        topview.analyze_top_view([
+            r for r in readings if r.kind == "silhouette"
+        ], config.TOP_VIEW)
+        if config.TOP_VIEW.enabled else topview.TopViewRoundness(
+            reason="модуль верхней камеры отключён"
+        )
+    )
     voxel, max_slices = _quality_parameters(high_quality, size_ok)
 
     started = perf_counter()
@@ -89,6 +158,7 @@ def infer_readings(
         # Предварительный AABB нужен только для выбора шага грубой сетки.
         do_roundness=True,
         max_slices_per_axis=max_slices,
+        top_view=top_view,
     )
     if timings is not None:
         timings["estimate"] = perf_counter() - started
@@ -115,6 +185,7 @@ def infer_readings(
                 heightmap=heightmap,
                 do_roundness=True,
                 max_slices_per_axis=max_slices,
+                top_view=top_view,
             )
             if timings is not None:
                 timings["reestimate"] = perf_counter() - started
@@ -179,6 +250,16 @@ def simulate_stl(
             color_threshold=config.RECON.segmentation_color_threshold,
             soft_width=config.RECON.segmentation_soft_width,
             roi_margin_px=config.RECON.segmentation_roi_margin_px,
+            min_component_px=config.RECON.segmentation_min_component_px,
+            require_laser_component_support=(
+                config.RECON.segmentation_require_laser_component_support
+            ),
+            component_support_margin_px=(
+                config.RECON.segmentation_component_support_margin_px
+            ),
+            min_laser_support_px=(
+                config.RECON.segmentation_min_laser_support_px
+            ),
         )
         readings = [
             segmenter.segment(frame, empty, heightmap)
