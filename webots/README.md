@@ -46,16 +46,6 @@ Python из `.venv`, где уже установлены NumPy и OpenCV. Дл�
 Параметр `--count N` повторяет этот товар `N` раз. Без `--product` используется
 последовательность, сохранённая в `mvp.wbt`.
 
-Для ручного редактирования той же механики без пользовательских PROTO:
-
-```bash
-.venv/bin/python scripts/webots/run.py --world mvp_base_nodes.wbt
-```
-
-В `mvp_base_nodes.wbt` находятся пять отдельных `Robot` с нативными
-`Track`/`TrackWheel` и две лопатки как `Robot → HingeJoint → Solid`.
-Контроллеров, датчиков, спавнера и параметров скорости в этом мире нет.
-
 Исходная ручная расстановка `mvp.wbt` сохранена коммитом `e5d7d7d`.
 Проверенная механика объединена в `MvpConveyorSystem.proto`: штатные
 `TrackWheel`, `Track` и `LinearMotor` сохранены, прямоугольным
