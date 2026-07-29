@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Контроллер поворотного лотка-отсекателя (SortingTray.proto).
 
-Лоток сам следит за сценой (Supervisor): обнаруживает новые товары
-(PROTO ``Product``) по мере их появления в дереве сцены, получает класс
-очередного нераспознанного товара по радиоканалу от
-``reconstruction_controller`` и, когда этот товар физически доезжает до
-``--trigger-x``, либо взмахивает (класс входит в ``--classes``), либо
-пропускает его без действия.
+В непрерывном MVP reconstruction_controller передаёт класс вместе со временем
+начала/конца лазерного сканирования, длиной товара и скоростью ленты. Лоток
+рассчитывает момент закрытия по этим измерениям и собственной координате
+``--trigger-x``. Поза и меш товара для такого запуска не используются.
+
+Строковое сообщение только с категорией сохранено для старых демонстрационных
+миров: в этом режиме контроллер использует положение физического Product.
 
 Порядок обнаружения товаров совпадает с порядком их появления в сцене
 (спавнер добавляет их строго по одному в конец списка потомков), а тот, в
 свою очередь, совпадает с порядком физического проезда — обогнать друг
-друга на ленте они не могут. Поэтому N-я трансляция класса всегда relates к
-N-му ещё неразмеченному обнаруженному товару, без явной идентификации.
+друга на ленте они не могут. Поэтому N-я трансляция класса всегда
+соответствует N-му ещё неразмеченному обнаруженному товару, без явной
+идентификации.
 """
 from __future__ import annotations
 
 import argparse
 from collections import deque
+import json
 
 from controller import Supervisor
 
@@ -53,6 +56,18 @@ def parse_args() -> argparse.Namespace:
              "а не в +x, как на входной ленте. Не '--direction -x': argparse "
              "принимает '-x' как отдельный флаг, а не значение опции.",
     )
+    parser.add_argument(
+        "--reference-def", default=None,
+        help="DEF системы, относительно которой задан trigger-x",
+    )
+    parser.add_argument(
+        "--lead-margin", type=float, default=0.08,
+        help="запас до прихода передней кромки товара, с",
+    )
+    parser.add_argument(
+        "--tail-margin", type=float, default=0.12,
+        help="запас после прохождения задней кромки товара, с",
+    )
     return parser.parse_args()
 
 
@@ -65,6 +80,14 @@ class TrayController:
 
         self.robot = Supervisor()
         self.time_step = int(self.robot.getBasicTimeStep())
+        self.reference_node = (
+            self.robot.getFromDef(self.args.reference_def)
+            if self.args.reference_def else None
+        )
+        if self.args.reference_def and self.reference_node is None:
+            raise RuntimeError(
+                f"Не найден опорный DEF {self.args.reference_def!r}"
+            )
 
         self.motor = self.robot.getDevice("hinge_motor")
         self.sensor = self.robot.getDevice("hinge_sensor")
@@ -80,9 +103,11 @@ class TrayController:
         self.known_ids: set[int] = set()
         self.pending: deque = deque()  # обнаруженные товары, класс ещё неизвестен
         self.labeled: deque = deque()  # (node, category), ждут пересечения trigger_x
+        self.scheduled: deque = deque()  # команды по лазерному времени
         self.state = "idle"  # idle -> deploying -> holding -> retracting
         self.hold_until: float | None = None
         self.state_deadline: float | None = None
+        self.active_retract_at: float | None = None
 
     def _sweep_timeout(self, target: float) -> float:
         """Оценка времени взмаха с большим запасом (x2 + 0.5 с).
@@ -125,11 +150,99 @@ class TrayController:
 
     def _consume_broadcasts(self) -> None:
         while self.receiver.getQueueLength() > 0:
-            category = self.receiver.getString()
+            message = self.receiver.getString()
             self.receiver.nextPacket()
+            event = None
+            try:
+                decoded = json.loads(message)
+                if (
+                    isinstance(decoded, dict)
+                    and decoded.get("type") == "laser_decision"
+                ):
+                    event = decoded
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+            if event is not None:
+                # Оба лотка получают одну трансляцию. Удаление соответствующего
+                # Product из очереди нужно только для совместимости со
+                # следующими строковыми сообщениями; график движения строится
+                # исключительно по лазерным данным.
+                if self.pending:
+                    self.pending.popleft()
+                self._schedule_laser_event(event)
+                continue
+
+            category = message
             if self.pending:
                 node = self.pending.popleft()
-                self.labeled.append((node, category))
+                # Товар чужой категории может быть снят предыдущим лотком и
+                # никогда физически не пересечь trigger этого контроллера.
+                # Держать его в голове FIFO нельзя: он навсегда заблокирует
+                # все следующие товары. До координаты ждём только собственные
+                # категории, для которых действительно нужен взмах.
+                if category in self.trigger_classes:
+                    self.labeled.append((node, category))
+                else:
+                    print(
+                        f"[tray_controller x={self.args.trigger_x}] "
+                        f"класс={category} -> не мой маршрут"
+                    )
+
+    def _schedule_laser_event(self, event: dict) -> None:
+        category = str(event.get("category", ""))
+        if category not in self.trigger_classes:
+            print(
+                f"[tray_controller x={self.args.trigger_x}] "
+                f"класс={category} -> не мой маршрут"
+            )
+            return
+        try:
+            scan_ended = float(event["scan_ended_s"])
+            length_m = max(0.0, float(event["length_mm"]) * 0.001)
+            speed_m_s = abs(float(event["speed_mm_s"])) * 0.001
+            laser_x = float(event["laser_x_m"])
+            direction = float(event["direction"])
+        except (KeyError, TypeError, ValueError) as exc:
+            print(f"[tray_controller] неполное лазерное сообщение: {exc}")
+            return
+        if speed_m_s <= 0.0 or direction == 0.0:
+            print("[tray_controller] нулевая скорость или направление линии")
+            return
+        direction = 1.0 if direction > 0.0 else -1.0
+        distance_m = direction * (self.args.trigger_x - laser_x)
+        if distance_m <= 0.0:
+            print(
+                f"[tray_controller x={self.args.trigger_x}] точка срабатывания "
+                "находится до лазера по ходу линии"
+            )
+            return
+
+        sweep_time = (
+            abs(self.deploy_angle - self.rest_angle)
+            / max(float(self.motor.getMaxVelocity()), 1e-6)
+        )
+        leading_arrival = (
+            scan_ended + max(0.0, distance_m - length_m) / speed_m_s
+        )
+        deploy_at = (
+            leading_arrival - sweep_time - max(0.0, self.args.lead_margin)
+        )
+        trailing_arrival = scan_ended + distance_m / speed_m_s
+        retract_at = trailing_arrival + max(0.0, self.args.tail_margin)
+        self.scheduled.append({
+            "category": category,
+            "deploy_at": deploy_at,
+            "retract_at": retract_at,
+            "leading_arrival": leading_arrival,
+            "distance_m": distance_m,
+            "length_m": length_m,
+        })
+        print(
+            f"[tray_controller x={self.args.trigger_x}] класс={category}, "
+            f"L={length_m:.3f} м, путь={distance_m:.3f} м, "
+            f"закрытие={deploy_at:.3f} с, хвост={retract_at:.3f} с"
+        )
 
     def _update_sweep(self, now: float) -> None:
         if self.state == "deploying":
@@ -137,7 +250,11 @@ class TrayController:
             timed_out = self.state_deadline is not None and now >= self.state_deadline
             if reached or timed_out:
                 self.state = "holding"
-                self.hold_until = now + self.args.hold
+                self.hold_until = (
+                    max(now, self.active_retract_at)
+                    if self.active_retract_at is not None
+                    else now + self.args.hold
+                )
         elif self.state == "holding":
             if self.hold_until is not None and now >= self.hold_until:
                 self.motor.setPosition(self.rest_angle)
@@ -148,11 +265,47 @@ class TrayController:
             timed_out = self.state_deadline is not None and now >= self.state_deadline
             if reached or timed_out:
                 self.state = "idle"
+                self.active_retract_at = None
+
+    def _start_scheduled_sweep(self, now: float) -> bool:
+        """Запустить готовую команду; вернуть True, если очередь обработана."""
+        while self.scheduled:
+            command = self.scheduled[0]
+            if now >= command["retract_at"]:
+                self.scheduled.popleft()
+                print(
+                    f"[tray_controller x={self.args.trigger_x}] "
+                    f"окно класса {command['category']} пропущено на "
+                    f"{now - command['retract_at']:.3f} с"
+                )
+                continue
+            if now < command["deploy_at"]:
+                return True
+            self.scheduled.popleft()
+            self.active_retract_at = float(command["retract_at"])
+            self.motor.setPosition(self.deploy_angle)
+            self.state = "deploying"
+            self.state_deadline = now + self._sweep_timeout(self.deploy_angle)
+            print(
+                f"[tray_controller x={self.args.trigger_x}] "
+                f"закрытие по лазеру, опоздание="
+                f"{max(0.0, now - command['deploy_at']):.3f} с"
+            )
+            return True
+        return False
+
+    def _product_x(self, node) -> float:
+        """Вернуть X товара в системе линии или в мировых координатах."""
+        if self.reference_node is None:
+            return float(node.getPosition()[0])
+        pose = node.getPose(self.reference_node)
+        return float(pose[3])
 
     def run(self) -> None:
         print(
             f"[tray_controller] classes={sorted(self.trigger_classes)} "
-            f"trigger_x={self.args.trigger_x}"
+            f"trigger_x={self.args.trigger_x} "
+            f"reference={self.args.reference_def or 'world'}"
         )
         while self.robot.step(self.time_step) != -1:
             now = self.robot.getTime()
@@ -160,24 +313,25 @@ class TrayController:
             self._consume_broadcasts()
             self._update_sweep(now)
 
-            if self.state != "idle" or not self.labeled:
+            if self.state != "idle":
+                continue
+            if self._start_scheduled_sweep(now):
+                continue
+            if not self.labeled:
                 continue
             node, category = self.labeled[0]
-            position = node.getPosition()
+            product_x = self._product_x(node)
             if self.args.reverse:
-                crossed = position[0] <= self.args.trigger_x
+                crossed = product_x <= self.args.trigger_x
             else:
-                crossed = position[0] >= self.args.trigger_x
+                crossed = product_x >= self.args.trigger_x
             if not crossed:
                 continue
             self.labeled.popleft()
-            if category in self.trigger_classes:
-                print(f"[tray_controller x={self.args.trigger_x}] класс={category} -> взмах")
-                self.motor.setPosition(self.deploy_angle)
-                self.state = "deploying"
-                self.state_deadline = now + self._sweep_timeout(self.deploy_angle)
-            else:
-                print(f"[tray_controller x={self.args.trigger_x}] класс={category} -> пропуск")
+            print(f"[tray_controller x={self.args.trigger_x}] класс={category} -> взмах")
+            self.motor.setPosition(self.deploy_angle)
+            self.state = "deploying"
+            self.state_deadline = now + self._sweep_timeout(self.deploy_angle)
 
 
 if __name__ == "__main__":

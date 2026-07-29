@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
-"""Спавнер товаров + "спасатель" застрявших на стыках лент (conveyor_sorting_mvp.wbt).
+"""Универсальный спавнер физических товаров для миров Webots.
 
-Не участвует в физике сам — служит только точкой Supervisor-доступа для
-``importMFNodeFromString``. Переиспользует уже подготовленные данные из
+В штатном режиме не вмешивается в движение: служит только точкой
+Supervisor-доступа для ``importMFNodeFromString``. Переиспользует данные из
 ``webots/assets/products/catalog.json`` (тот же каталог, который использует
 ``scripts/webots/prepare_assets.py`` для одно-товарных миров реконструкции),
 без пересчёта размеров/масс/цветов.
 
-Каждый ``ConveyorBelt`` в Webots двигает товар собственным внутренним
-``Track``/``LinearMotor`` — это отдельная от соседних лент физическая
-система. Даже при нахлёсте соседних лент (без бортика) товар иногда теряет
-скорость точно на стыке (демпфирование ``Product.proto`` гасит её быстрее,
-чем успевает включиться트рение следующей ленты) и дальше не трогается с
-места, пока его не толкнёт что-то ещё. Чтобы не зависеть от точной геометрии
-нахлёста, спавнер каждый шаг проверяет скорость всех известных товаров и,
-если она почти нулевая, но товар находится в зоне одного из известных
-сегментов линии, принудительно выставляет ему скорость этого сегмента
-(``Supervisor.Node.setVelocity``) — простой и надёжный обход этого
-ограничения физики, а не более точная подгонка нахлёста руками.
+Флаг ``--rescue-legacy-loop`` оставлен только для старого демонстрационного
+``conveyor_sorting_mvp.wbt``. Новый физический MVP его не включает: стыки
+полотен закрыты рассчитанными переходами, а скорость задаёт нативный
+``Track`` с ``LinearMotor``.
 """
 from __future__ import annotations
 
@@ -35,7 +28,7 @@ from controller import Supervisor
 # жёлобов стоят вплотную сразу за этой границей (см. TRAY_*/CollectionBin в
 # мире), и попавший туда товар должен спокойно лежать неподвижно, а не
 # получать принудительную скорость ленты. Скорость всех лент — 0.3 м/с.
-BELT_SEGMENTS = [
+LEGACY_BELT_SEGMENTS = [
     (-0.5, 8.6, 0.75, 1.25, 0.3, 0.0),    # входная лента + зона анализа + верхняя прямая (y=1.0, +x)
     (7.85, 8.35, -1.6, 1.5, 0.0, -0.3),   # правая перемычка (x=8.1, -y)
     (3.6, 8.6, -1.35, -0.85, -0.3, 0.0),  # нижняя прямая, обратный ход (y=-1.1, -x)
@@ -77,6 +70,14 @@ def parse_args() -> argparse.Namespace:
         "--spawn-z", type=float, default=0.164,
         help="мировая Z нижней точки товара; 0.164 даёт падение 50 мм на ленту",
     )
+    parser.add_argument(
+        "--start-delay", type=float, default=0.5,
+        help="пауза перед первым товаром, с",
+    )
+    parser.add_argument(
+        "--rescue-legacy-loop", action="store_true",
+        help="включить старую коррекцию скорости только для conveyor_sorting_mvp.wbt",
+    )
     return parser.parse_args()
 
 
@@ -96,7 +97,7 @@ class ProductSpawner:
         self.children = self.robot.getRoot().getField("children")
 
         self.spawned = 0
-        self.next_spawn_t = 0.5  # небольшая пауза, чтобы мир успел стабилизироваться
+        self.next_spawn_t = max(0.0, float(self.args.start_delay))
         self.known_ids: set[int] = set()
         self.tracked_nodes: list = []
 
@@ -141,7 +142,7 @@ class ProductSpawner:
             if (vx * vx + vy * vy) ** 0.5 >= STALL_SPEED_MS:
                 continue
             x, y, _ = node.getPosition()
-            for x_min, x_max, y_min, y_max, seg_vx, seg_vy in BELT_SEGMENTS:
+            for x_min, x_max, y_min, y_max, seg_vx, seg_vy in LEGACY_BELT_SEGMENTS:
                 if x_min <= x <= x_max and y_min <= y <= y_max:
                     node.setVelocity([seg_vx, seg_vy, 0.0, 0.0, 0.0, 0.0])
                     break
@@ -153,7 +154,8 @@ class ProductSpawner:
         )
         while self.robot.step(self.time_step) != -1:
             self._discover_products()
-            self._rescue_stalled()
+            if self.args.rescue_legacy_loop:
+                self._rescue_stalled()
             if self.spawned >= self.args.count:
                 continue
             now = self.robot.getTime()

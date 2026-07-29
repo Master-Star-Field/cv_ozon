@@ -19,12 +19,34 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/hospital/protos/EmergencyExitSign.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
+EXTERNPROTO "../protos/MvpConveyorSystem.proto"
+EXTERNPROTO "../protos/SensorRig.proto"
+IMPORTABLE EXTERNPROTO "../protos/Product.proto"
 
 WorldInfo {
+  title "Физический MVP конвейерной сортировки Ozon"
+  basicTimeStep 1
+  randomSeed 20250729
+  contactProperties [
+    ContactProperties {
+      material1 "product material"
+      material2 "материал движущейся ленты"
+      coulombFriction [ 1.2 ]
+      bounce 0
+      softCFM 0.0001
+    }
+    ContactProperties {
+      material1 "product material"
+      material2 "материал сортировочного лотка"
+      coulombFriction [ 0.9 ]
+      bounce 0
+      softCFM 0.0001
+    }
+  ]
 }
 Viewpoint {
-  orientation -0.31600360659791144 -0.34184644028277106 0.8850326162820839 4.386148989551168
-  position -1.1533848777711346 -1.0793363380256646 4.4568705651224745
+  orientation -0.07806429400536061 -0.05330578993342061 0.9955222040522343 3.216168898020583
+  position 6.623232714962014 -4.5238061465514114 1.91827349715532
 }
 TexturedBackground {
   texture "empty_office"
@@ -368,412 +390,39 @@ StraightStairs {
     }
   ]
 }
-Robot {
-  translation 5.12861e-06 -5.03 0
-  rotation 0 0 -1 -1.5707953071795862
-  children [
-    Track {
-      translation 0 3.67318e-08 0.45
-      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
-      children [
-        TrackWheel {
-          position -2.3125 0
-          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-        TrackWheel {
-          position 2.3125 0
-          rotation 1 0 0 1.60442
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-      ]
-      animatedGeometry Shape {
-        appearance PBRAppearance {
-          baseColor 0.5 0.5 0.5
-          roughness 0.9
-        }
-        geometry Box {
-          size 0.052 0.52 0.012
-        }
-      }
-      geometriesCount 195
-    }
-    HingeJoint {
-      jointParameters HingeJointParameters {
-        axis 0 0 1
-      }
-      endPoint Solid {
-        translation 0.292247 1.05293 0.5
-        rotation 0 0 -1 -2.8797953071795863
-        children [
-          Transform {
-            scale 0.001 0.001 0.001
-            children [
-              Shape {
-                appearance Roughcast {
-                  colorOverride 0.475959 0.969894 0
-                }
-                geometry Mesh {
-                  url [
-                    "robozon/covsh_less.stl"
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-        name "covsh_D"
-      }
-    }
-    HingeJoint {
-      jointParameters HingeJointParameters {
-        axis 0 0 1
-      }
-      endPoint Solid {
-        translation 0.292247 -0.347071 0.5
-        rotation 0 0 -1 -2.8797953071795863
-        children [
-          Transform {
-            scale 0.001 0.001 0.001
-            children [
-              Shape {
-                appearance Roughcast {
-                  colorOverride 1 0.0946212 0.184497
-                }
-                geometry Mesh {
-                  url [
-                    "robozon/covsh_less.stl"
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-        name "covsh_C"
-      }
-    }
-    Transform {
-      translation 0 0 0.1
-      scale 0.001 0.001 0.001
-      children [
-        Shape {
-          appearance ThreadMetalPlate {
-            colorOverride 0 0.441306 0.972335
-            IBLStrength 8
-          }
-          geometry Mesh {
-            url [
-              "robozon/conv1_less.stl"
-            ]
-          }
-        }
-      ]
-    }
-  ]
-  name "conv_main"
+# Единый переносимый блок пяти дорожек, переходов, корпусов и лотков.
+DEF CONVEYOR_SYSTEM MvpConveyorSystem {
+  speed 1
 }
-Robot {
-  translation -2.68 -5.37 0
-  rotation 0 0 -1 5.30716e-06
-  children [
-    Track {
-      translation 6.32932e-14 3.67318e-08 0.45
-      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
-      children [
-        TrackWheel {
-          position -1.092 0
-          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-        TrackWheel {
-          position 1.092 0
-          rotation 1 0 0 1.60442
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-      ]
-      animatedGeometry Shape {
-        appearance PBRAppearance {
-          baseColor 0.5 0.5 0.5
-          roughness 0.9
-        }
-        geometry Box {
-          size 0.0402 0.52 0.012
-        }
-      }
-      geometriesCount 117
-    }
-    Transform {
-      translation 0 0 0.1
-      scale 0.001 0.001 0.001
-      children [
-        Shape {
-          appearance ThreadMetalPlate {
-            colorOverride 0.335149 0.429374 0.978454
-            IBLStrength 8
-          }
-          geometry Mesh {
-            url [
-              "robozon/conv3_less.stl"
-            ]
-          }
-        }
-      ]
-    }
-  ]
-  name "conv_B"
+
+# Локальная +X SensorRig совпадает с движением товара по мировой -X.
+DEF RECONSTRUCTION SensorRig {
+  translation 3.1 -5.03 0.501
+  rotation 0 0 1 3.1415926536
+  name "измерительный портал MVP"
+  mode "continuous"
 }
-Robot {
-  translation 0.95001 -3.125 -0.23
-  rotation 0 0 -1 5.30716e-06
-  children [
-    Track {
-      translation -0.28 -0.93 0.68
-      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
-      children [
-        TrackWheel {
-          position -0.612 0
-          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-        TrackWheel {
-          position 0.612 0
-          rotation 1 0 0 1.60442
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-      ]
-      animatedGeometry Shape {
-        appearance PBRAppearance {
-          baseColor 0.5 0.5 0.5
-          roughness 0.9
-        }
-        geometry Box {
-          size 0.04 0.52 0.012
-        }
-      }
-      geometriesCount 70
-    }
-    Transform {
-      translation 0 0 0.1
-      scale 0.001 0.001 0.001
-      children [
-        Shape {
-          appearance ThreadMetalPlate {
-            colorOverride 0.230152 0.128481 0.954986
-            IBLStrength 10
-          }
-          geometry Mesh {
-            url [
-              "robozon/conv2_less.stl"
-            ]
-          }
-        }
-      ]
-    }
+
+# Спавнер только создаёт физические Product; движение выполняют Track.
+DEF SPAWNER Robot {
+  translation 3.43 -5.03 0.8
+  name "подача товаров на conv_start"
+  controller "product_spawner"
+  controllerArgs [
+    "--sequence"
+    "box_400_400_300,cylinder,plate,handle,bottle,detergent,lunchbox,bag,pouf,helmet,box_300_200_200"
+    "--interval"
+    "6"
+    "--count"
+    "11"
+    "--spawn-x"
+    "3.43"
+    "--spawn-y"
+    "-5.03"
+    "--spawn-z"
+    "0.503"
+    "--start-delay"
+    "1"
   ]
-  name "conv_C"
-}
-Robot {
-  translation -0.45999 -3.125 -0.23
-  rotation 0 0 -1 5.30716e-06
-  children [
-    Track {
-      translation -0.28 -0.93 0.68
-      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
-      children [
-        TrackWheel {
-          position -0.612 0
-          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-        TrackWheel {
-          position 0.612 0
-          rotation 1 0 0 1.60442
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-      ]
-      animatedGeometry Shape {
-        appearance PBRAppearance {
-          baseColor 0.5 0.5 0.5
-          roughness 0.9
-        }
-        geometry Box {
-          size 0.04 0.52 0.012
-        }
-      }
-      geometriesCount 70
-    }
-    Transform {
-      translation 0 0 0.1
-      scale 0.001 0.001 0.001
-      children [
-        Shape {
-          appearance ThreadMetalPlate {
-            colorOverride 0.230152 0.128481 0.954986
-            IBLStrength 10
-          }
-          geometry Mesh {
-            url [
-              "robozon/conv2_less.stl"
-            ]
-          }
-        }
-      ]
-    }
-  ]
-  name "conv_D"
-}
-DirectionalLight {
-  direction -4 -4 5
-  castShadows TRUE
-  castLensFlares TRUE
-}
-Robot {
-  translation 3.975 -5.31 -0.235
-  rotation 0 0 1 -1.5708053071795867
-  children [
-    Track {
-      translation -0.28 -0.93 0.68
-      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
-      children [
-        TrackWheel {
-          position -0.612 0
-          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-        TrackWheel {
-          position 0.612 0
-          rotation 1 0 0 1.60442
-          radius 0.051
-          children [
-            Shape {
-              appearance ThreadMetalPlate {
-              }
-              geometry Cylinder {
-                height 0.52
-                radius 0.051
-              }
-            }
-          ]
-        }
-      ]
-      animatedGeometry Shape {
-        appearance PBRAppearance {
-          baseColor 0.5 0.5 0.5
-          roughness 0.9
-        }
-        geometry Box {
-          size 0.04 0.52 0.012
-        }
-      }
-      geometriesCount 70
-    }
-    Transform {
-      translation 0 0 0.1
-      scale 0.001 0.001 0.001
-      children [
-        Shape {
-          appearance ThreadMetalPlate {
-            colorOverride 0.230152 0.128481 0.954986
-            IBLStrength 10
-          }
-          geometry Mesh {
-            url [
-              "robozon/conv2_less.stl"
-            ]
-          }
-        }
-      ]
-    }
-  ]
-  name "conv_start"
+  supervisor TRUE
 }

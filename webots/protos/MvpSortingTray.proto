@@ -1,0 +1,77 @@
+#VRML_SIM R2025a utf8
+
+# Поворотный лоток исходного MVP. Один и тот же STL используется для
+# отображения и точного физического контакта.
+
+PROTO MvpSortingTray [
+  field SFVec3f    translation       0 0 0
+  field SFRotation rotation          0 0 1 0
+  field SFString   name              "поворотный лоток MVP"
+  field SFString   controller        "tray_controller"
+  field MFString   controllerArgs    []
+  field SFColor    baseColor         0.5 0.52 0.55
+  field SFVec3f    hingeAxis         0 0 -1
+  field SFFloat    deployAngle       1.5708
+  field SFFloat    maxVelocity       4
+  field SFFloat    maxTorque         60
+  field SFFloat    mass              1
+] {
+  Robot {
+    translation IS translation
+    rotation IS rotation
+    children [
+      Receiver {
+        name "category_receiver"
+        channel 1
+      }
+      Display {
+        name "tray_label_display"
+        width 128
+        height 128
+      }
+      HingeJoint {
+        jointParameters HingeJointParameters {
+          axis IS hingeAxis
+          anchor 0 0 0
+        }
+        device [
+          RotationalMotor {
+            name "hinge_motor"
+            minPosition 0
+            maxPosition IS deployAngle
+            maxVelocity IS maxVelocity
+            maxTorque IS maxTorque
+          }
+          PositionSensor {
+            name "hinge_sensor"
+          }
+        ]
+        endPoint Solid {
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor IS baseColor
+                roughness 0.58
+                metalness 0.18
+              }
+              geometry DEF MVP_TRAY_MESH Mesh {
+                url [ "../assets/conveyors/mvp/covsh_less_m.stl" ]
+              }
+            }
+          ]
+          name "подвижная дуга лотка"
+          contactMaterial "материал сортировочного лотка"
+          boundingObject USE MVP_TRAY_MESH
+          physics Physics {
+            density -1
+            mass IS mass
+          }
+        }
+      }
+    ]
+    name IS name
+    controller IS controller
+    controllerArgs IS controllerArgs
+    supervisor TRUE
+  }
+}

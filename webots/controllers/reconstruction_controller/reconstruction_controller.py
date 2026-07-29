@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import sys
@@ -162,16 +163,38 @@ class ReconstructionController:
         # режиме сортировки; для одно-товарных миров реконструкции устройство
         # присутствует (см. SensorRig.proto), но никто его не слушает.
         self.emitter = self.robot.getDevice("category_emitter")
-        self.continuous = os.environ.get("SIMCV_WEBOTS_CONTINUOUS", "0") == "1"
+        self.continuous = (
+            self.robot.getCustomData().strip().lower() == "continuous"
+        ) or (
+            os.environ.get("SIMCV_WEBOTS_CONTINUOUS", "0") == "1"
+        )
 
         conveyor = self.robot.getFromDef("CONVEYOR")
+        conveyor_system = None
         if conveyor is None:
-            raise RuntimeError("В мире отсутствует DEF CONVEYOR")
+            conveyor_system = self.robot.getFromDef("CONVEYOR_SYSTEM")
+            conveyor = conveyor_system
+        if conveyor is None:
+            raise RuntimeError(
+                "В мире отсутствует DEF CONVEYOR или DEF CONVEYOR_SYSTEM"
+            )
+        self.conveyor_node = conveyor
         self.conveyor_speed_mm_s = (
             1000.0 * conveyor.getField("speed").getSFFloat()
         )
-        conveyor_size = conveyor.getField("size").getSFVec3f()
-        self.belt_width_mm = 1000.0 * float(conveyor_size[1])
+        direction_field = conveyor.getField("transportDirection")
+        self.transport_direction = 1.0
+        if direction_field is not None:
+            try:
+                self.transport_direction = float(direction_field.getSFString())
+            except (AttributeError, TypeError, ValueError):
+                self.transport_direction = float(direction_field.getSFFloat())
+        if conveyor_system is None:
+            conveyor_size = conveyor.getField("size").getSFVec3f()
+            belt_width_m = float(conveyor_size[1])
+        else:
+            belt_width_m = conveyor.getField("beltWidth").getSFFloat()
+        self.belt_width_mm = 1000.0 * belt_width_m
 
         self.segmenter = BackgroundSegmenter(
             color_threshold=config.RECON.segmentation_color_threshold,
@@ -220,6 +243,7 @@ class ReconstructionController:
         self.empty_profiles = 0
         self.first_profile_t: float | None = None
         self.last_profile_t: float | None = None
+        self.scan_event: dict[str, float] | None = None
         self.step_index = 0
         self._draw_result("ОЖИДАНИЕ", ["Калибровка пустой ленты"])
         self._draw_diagnostic_message(
@@ -346,7 +370,11 @@ class ReconstructionController:
 
     @staticmethod
     def _draw_diagnostic_message(display, title: str, message: str) -> None:
-        """Показать нейтральную заставку диагностического overlay."""
+        """Показать нейтральную заставку диагностического overlay.
+
+        Текст внутри OpenCV-изображений оставлен в ASCII: встроенный
+        FONT_HERSHEY_SIMPLEX не содержит кириллицу.
+        """
         image = np.full(
             (display.getHeight(), display.getWidth(), 3), 248, dtype=np.uint8
         )
@@ -564,6 +592,24 @@ class ReconstructionController:
         )
         reference_encoder = self.conveyor_speed_mm_s * reference_t
         heightmap = self.accumulator.finalize(reference_encoder)
+        # Координаты и время берутся только из показаний профилометра и
+        # энкодера. Поза/меш товара для управления лотком не используются.
+        x_step_mm = max(float(self.accumulator.x_step_mm), 1e-6)
+        length_mm = (
+            float(np.ptp(heightmap.x_coords)) + x_step_mm
+            if len(heightmap.x_coords) else x_step_mm
+        )
+        profiler_pose = np.asarray(
+            self.profiler_node.getPose(self.conveyor_node), dtype=float
+        ).reshape(4, 4)
+        self.scan_event = {
+            "scan_started_s": float(self.first_profile_t),
+            "scan_ended_s": float(self.last_profile_t),
+            "length_mm": length_mm,
+            "speed_mm_s": abs(float(self.conveyor_speed_mm_s)),
+            "laser_x_m": float(profiler_pose[0, 3]),
+            "direction": float(np.sign(self.transport_direction) or 1.0),
+        }
         current = self._rgb_readings(images, frame_encoder, reference_encoder)
         backgrounds = self._rgb_readings(
             self.background_rgb, frame_encoder, reference_encoder,
@@ -613,8 +659,7 @@ class ReconstructionController:
             # запасной класс C (реши в пользу отбраковки, а не пропуска) и
             # сбрасываем состояние как при успехе — конвейер и очереди
             # лотков остаются в порядке для следующего товара.
-            if self.emitter is not None:
-                self.emitter.send("C")
+            self._emit_decision("C")
             if self.continuous:
                 self._reset_for_next_item()
             return
@@ -650,8 +695,7 @@ class ReconstructionController:
         )
         print(f"Диагностика: {self.output}")
 
-        if self.emitter is not None:
-            self.emitter.send(result.decision.category)
+        self._emit_decision(result.decision.category)
 
         if self.continuous:
             self._reset_for_next_item()
@@ -663,6 +707,7 @@ class ReconstructionController:
         self.empty_profiles = 0
         self.first_profile_t = None
         self.last_profile_t = None
+        self.scan_event = None
         self.frames.clear()
         self.accumulator.clear()
         self._draw_result("ОЖИДАНИЕ", ["Ожидание следующего товара"])
@@ -678,9 +723,32 @@ class ReconstructionController:
         )
         print("[webots] Готов к следующему товару (непрерывный режим).")
 
+    def _emit_decision(self, category: str) -> None:
+        """Передать класс и лазерную временную метку исполнительным лоткам."""
+        if self.emitter is None:
+            return
+        if not self.continuous or self.scan_event is None:
+            self.emitter.send(category)
+            return
+        event = {
+            "type": "laser_decision",
+            "version": 1,
+            "category": category,
+            "decision_ready_s": float(self.robot.getTime()),
+            **self.scan_event,
+        }
+        payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+        self.emitter.send(payload)
+        print(
+            "[webots] Команда лоткам: "
+            f"класс={category}, длина={event['length_mm']:.1f} мм, "
+            f"скан={event['scan_started_s']:.3f}–"
+            f"{event['scan_ended_s']:.3f} с"
+        )
+
     def run(self) -> None:
         print(
-            "[webots] Штатный ConveyorBelt движется непрерывно; "
+            "[webots] Движущаяся лента Webots работает непрерывно; "
             "алгоритм получает только Camera и Lidar."
         )
         while self.robot.step(self.time_step) != -1:

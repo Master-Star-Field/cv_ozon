@@ -1,0 +1,118 @@
+#VRML_SIM R2025a utf8
+# template language: javascript
+
+# Физическая дорожка на двух роликах. Используются нативные узлы Webots:
+# Track строит замкнутое полотно, TrackWheel задаёт его форму, LinearMotor —
+# касательное движение. Коллизия повторяет две прямые ветви и два ролика.
+
+PROTO MvpTrack [
+  field SFVec3f    translation       0 0 0
+  field SFRotation rotation          0 0 1 0
+  field SFString   name              "дорожка"
+  field SFString   motorName         "belt_motor"
+  field SFFloat    halfWheelDistance 0.612
+  field SFFloat    wheelRadius       0.051
+  field SFFloat    width             0.52
+  field SFFloat    treadLength       0.04
+  field SFFloat    treadThickness    0.012
+  field SFInt32    geometriesCount   70
+  field SFFloat    maxVelocity       2
+] {
+  %<
+    const half = fields.halfWheelDistance.value;
+    const radius = fields.wheelRadius.value;
+    const width = fields.width.value;
+    const thickness = fields.treadThickness.value;
+    const treadLength = fields.treadLength.value;
+    const branchZ = radius - 0.5 * thickness;
+    const straightLength = 2.0 * half;
+  >%
+  Track {
+    translation IS translation
+    rotation IS rotation
+    children [
+      TrackWheel {
+        position %<= -half >% 0
+        radius IS wheelRadius
+        children [
+          DEF MVP_TRACK_WHEEL Pose {
+            children [
+              Shape {
+                appearance PBRAppearance {
+                  baseColor 0.16 0.18 0.21
+                  roughness 0.72
+                  metalness 0.32
+                }
+                geometry Cylinder {
+                  height IS width
+                  radius IS wheelRadius
+                  subdivision 32
+                }
+              }
+            ]
+          }
+        ]
+      }
+      TrackWheel {
+        position %<= half >% 0
+        radius IS wheelRadius
+        children [ USE MVP_TRACK_WHEEL ]
+      }
+    ]
+    name IS name
+    contactMaterial "материал движущейся ленты"
+    boundingObject Group {
+      children [
+        Pose {
+          translation 0 0 %<= branchZ >%
+          children [
+            DEF MVP_TRACK_STRAIGHT Box {
+              size %<= straightLength >% %<= width >% %<= thickness >%
+            }
+          ]
+        }
+        Pose {
+          translation 0 0 %<= -branchZ >%
+          children [ USE MVP_TRACK_STRAIGHT ]
+        }
+        Pose {
+          translation %<= -half >% 0 0
+          rotation 1 0 0 1.5707963268
+          children [
+            DEF MVP_TRACK_END Cylinder {
+              height IS width
+              radius IS wheelRadius
+              subdivision 32
+            }
+          ]
+        }
+        Pose {
+          translation %<= half >% 0 0
+          rotation 1 0 0 1.5707963268
+          children [ USE MVP_TRACK_END ]
+        }
+      ]
+    }
+    physics Physics {
+      density -1
+      mass 1
+    }
+    device [
+      LinearMotor {
+        name IS motorName
+        maxVelocity IS maxVelocity
+      }
+    ]
+    animatedGeometry Shape {
+      appearance PBRAppearance {
+        baseColor 0.10 0.11 0.13
+        roughness 0.92
+        metalness 0
+      }
+      geometry Box {
+        size %<= treadLength >% %<= width >% %<= thickness >%
+      }
+    }
+    geometriesCount IS geometriesCount
+  }
+}

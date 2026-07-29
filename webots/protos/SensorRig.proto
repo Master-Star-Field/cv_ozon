@@ -9,8 +9,12 @@
 
 PROTO SensorRig [
   field SFVec3f translation 0 0 0
+  field SFRotation rotation 0 0 1 0
   field SFString name "recognition sensor rig"
   field SFString controller "reconstruction_controller"
+  # "continuous" включает сброс после каждого вердикта и обработку потока
+  # товаров. Пустая строка сохраняет однотоварный режим тестовых миров.
+  field SFString mode ""
   field SFInt32 cameraWidth 612
   field SFInt32 cameraHeight 512
   # По умолчанию RGB-шум отключён, чтобы демонстрационный вердикт был
@@ -45,6 +49,7 @@ PROTO SensorRig [
 ] {
   Robot {
     translation IS translation
+    rotation IS rotation
     children [
       DEF CAM_LEFT_MOUNT Pose {
         translation IS camLeftTranslation
@@ -182,6 +187,7 @@ PROTO SensorRig [
     ]
     name IS name
     controller IS controller
+    customData IS mode
     supervisor TRUE
     synchronization TRUE
   }

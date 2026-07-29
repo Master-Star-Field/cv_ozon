@@ -35,6 +35,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--product", choices=PRODUCTS, default="cylinder")
     parser.add_argument(
+        "--mvp", action="store_true",
+        help="открыть полный физический мир mvp.wbt",
+    )
+    parser.add_argument(
         "--rig-editor", action="store_true",
         help="открыть отдельный мир ручной настройки SensorRig",
     )
@@ -51,6 +55,8 @@ def main(argv=None) -> int:
     configure()
     if args.world:
         world = ROOT / "webots" / "worlds" / args.world
+    elif args.mvp:
+        world = ROOT / "webots" / "worlds" / "mvp.wbt"
     elif args.rig_editor:
         world = ROOT / "webots" / "worlds" / "sensor_rig_calibration.wbt"
     else:
