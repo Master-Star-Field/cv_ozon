@@ -2,6 +2,7 @@
 """Включить пять непрерывных Track конвейерной системы MVP."""
 from __future__ import annotations
 
+import argparse
 import math
 
 from controller import Robot
@@ -16,15 +17,39 @@ BELT_MOTORS = (
 )
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--speed",
+        type=float,
+        default=1.0,
+        help="рабочая скорость полотен, м/с",
+    )
+    parser.add_argument(
+        "--reverse-motor",
+        action="append",
+        default=[],
+        help="имя мотора, скорость которого надо инвертировать",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+    reversed_motors = set(args.reverse_motor)
     robot = Robot()
     velocities = {}
     for name in BELT_MOTORS:
         motor = robot.getDevice(name)
-        # Во всех экземплярах MvpTrack локальная +X уже ориентирована по
-        # фактическому маршруту товара. Один знак скорости поэтому управляет
-        # и контактом с товаром, и animatedGeometry.
-        velocity = motor.getMaxVelocity()
+        speed = abs(float(args.speed))
+        if speed > motor.getMaxVelocity():
+            raise ValueError(
+                f"{name}: скорость {speed:.3f} м/с превышает предел "
+                f"{motor.getMaxVelocity():.3f} м/с"
+            )
+        velocity = speed
+        if name in reversed_motors:
+            velocity = -velocity
         motor.setPosition(math.inf)
         motor.setVelocity(velocity)
         velocities[name] = velocity

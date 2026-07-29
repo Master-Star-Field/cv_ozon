@@ -3,8 +3,8 @@
 
 В непрерывном MVP reconstruction_controller передаёт класс вместе со временем
 начала/конца лазерного сканирования, длиной товара и скоростью ленты. Лоток
-рассчитывает момент закрытия по этим измерениям и собственной координате
-``--trigger-x``. Поза и меш товара для такого запуска не используются.
+рассчитывает момент закрытия по этим измерениям и фактической координате
+собственной оси. Поза и меш товара для такого запуска не используются.
 
 Строковое сообщение только с категорией сохранено для старых демонстрационных
 миров: в этом режиме контроллер использует положение физического Product.
@@ -43,8 +43,11 @@ def parse_args() -> argparse.Namespace:
         help="категории, на которые реагирует этот лоток, через запятую (напр. C или B,D)",
     )
     parser.add_argument(
-        "--trigger-x", type=float, required=True,
-        help="мировая X, на которой начинать взмах",
+        "--trigger-x", type=float, default=None,
+        help=(
+            "координата X срабатывания; если не задана, берётся фактическая "
+            "координата оси лотка"
+        ),
     )
     parser.add_argument(
         "--hold", type=float, default=0.6,
@@ -87,6 +90,15 @@ class TrayController:
         if self.args.reference_def and self.reference_node is None:
             raise RuntimeError(
                 f"Не найден опорный DEF {self.args.reference_def!r}"
+            )
+        self.self_node = self.robot.getSelf()
+        if self.args.trigger_x is not None:
+            self.trigger_x = float(self.args.trigger_x)
+        elif self.reference_node is None:
+            self.trigger_x = float(self.self_node.getPosition()[0])
+        else:
+            self.trigger_x = float(
+                self.self_node.getPose(self.reference_node)[3]
             )
 
         self.motor = self.robot.getDevice("hinge_motor")
@@ -185,7 +197,7 @@ class TrayController:
                     self.labeled.append((node, category))
                 else:
                     print(
-                        f"[tray_controller x={self.args.trigger_x}] "
+                        f"[tray_controller x={self.trigger_x}] "
                         f"класс={category} -> не мой маршрут"
                     )
 
@@ -193,7 +205,7 @@ class TrayController:
         category = str(event.get("category", ""))
         if category not in self.trigger_classes:
             print(
-                f"[tray_controller x={self.args.trigger_x}] "
+                f"[tray_controller x={self.trigger_x}] "
                 f"класс={category} -> не мой маршрут"
             )
             return
@@ -210,10 +222,10 @@ class TrayController:
             print("[tray_controller] нулевая скорость или направление линии")
             return
         direction = 1.0 if direction > 0.0 else -1.0
-        distance_m = direction * (self.args.trigger_x - laser_x)
+        distance_m = direction * (self.trigger_x - laser_x)
         if distance_m <= 0.0:
             print(
-                f"[tray_controller x={self.args.trigger_x}] точка срабатывания "
+                f"[tray_controller x={self.trigger_x}] точка срабатывания "
                 "находится до лазера по ходу линии"
             )
             return
@@ -239,7 +251,7 @@ class TrayController:
             "length_m": length_m,
         })
         print(
-            f"[tray_controller x={self.args.trigger_x}] класс={category}, "
+            f"[tray_controller x={self.trigger_x}] класс={category}, "
             f"L={length_m:.3f} м, путь={distance_m:.3f} м, "
             f"закрытие={deploy_at:.3f} с, хвост={retract_at:.3f} с"
         )
@@ -274,7 +286,7 @@ class TrayController:
             if now >= command["retract_at"]:
                 self.scheduled.popleft()
                 print(
-                    f"[tray_controller x={self.args.trigger_x}] "
+                    f"[tray_controller x={self.trigger_x}] "
                     f"окно класса {command['category']} пропущено на "
                     f"{now - command['retract_at']:.3f} с"
                 )
@@ -287,7 +299,7 @@ class TrayController:
             self.state = "deploying"
             self.state_deadline = now + self._sweep_timeout(self.deploy_angle)
             print(
-                f"[tray_controller x={self.args.trigger_x}] "
+                f"[tray_controller x={self.trigger_x}] "
                 f"закрытие по лазеру, опоздание="
                 f"{max(0.0, now - command['deploy_at']):.3f} с"
             )
@@ -304,7 +316,7 @@ class TrayController:
     def run(self) -> None:
         print(
             f"[tray_controller] classes={sorted(self.trigger_classes)} "
-            f"trigger_x={self.args.trigger_x} "
+            f"trigger_x={self.trigger_x} "
             f"reference={self.args.reference_def or 'world'}"
         )
         while self.robot.step(self.time_step) != -1:
@@ -322,13 +334,13 @@ class TrayController:
             node, category = self.labeled[0]
             product_x = self._product_x(node)
             if self.args.reverse:
-                crossed = product_x <= self.args.trigger_x
+                crossed = product_x <= self.trigger_x
             else:
-                crossed = product_x >= self.args.trigger_x
+                crossed = product_x >= self.trigger_x
             if not crossed:
                 continue
             self.labeled.popleft()
-            print(f"[tray_controller x={self.args.trigger_x}] класс={category} -> взмах")
+            print(f"[tray_controller x={self.trigger_x}] класс={category} -> взмах")
             self.motor.setPosition(self.deploy_angle)
             self.state = "deploying"
             self.state_deadline = now + self._sweep_timeout(self.deploy_angle)

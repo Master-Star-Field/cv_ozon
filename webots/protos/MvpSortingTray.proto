@@ -10,8 +10,10 @@ PROTO MvpSortingTray [
   field SFString   controller        "tray_controller"
   field MFString   controllerArgs    []
   field SFColor    baseColor         0.5 0.52 0.55
-  field SFVec3f    hingeAxis         0 0 -1
-  field SFFloat    deployAngle       1.5708
+  field SFVec3f    hingeAxis         0 0 1
+  # Из сохранённого исходного положения дуга делает полный полукруг внутрь
+  # главного конвейера и затем возвращается в ноль.
+  field SFFloat    deployAngle       3.1415926536
   field SFFloat    maxVelocity       4
   field SFFloat    maxTorque         60
   field SFFloat    mass              1

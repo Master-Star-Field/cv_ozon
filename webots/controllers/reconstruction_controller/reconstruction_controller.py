@@ -179,21 +179,48 @@ class ReconstructionController:
                 "В мире отсутствует DEF CONVEYOR или DEF CONVEYOR_SYSTEM"
             )
         self.conveyor_node = conveyor
-        self.conveyor_speed_mm_s = (
-            1000.0 * conveyor.getField("speed").getSFFloat()
-        )
+
+        metadata = {}
+        custom_data_field = conveyor.getField("customData")
+        if custom_data_field is not None:
+            try:
+                decoded = json.loads(custom_data_field.getSFString() or "{}")
+                if isinstance(decoded, dict):
+                    metadata = decoded
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        speed_field = conveyor.getField("speed")
+        if speed_field is not None:
+            speed_m_s = float(speed_field.getSFFloat())
+        elif "speed_m_s" in metadata:
+            speed_m_s = float(metadata["speed_m_s"])
+        else:
+            raise RuntimeError(
+                "Скорость ленты не задана в speed или customData.speed_m_s"
+            )
+        self.conveyor_speed_mm_s = 1000.0 * speed_m_s
+
         direction_field = conveyor.getField("transportDirection")
-        self.transport_direction = 1.0
         if direction_field is not None:
             try:
                 self.transport_direction = float(direction_field.getSFString())
             except (AttributeError, TypeError, ValueError):
                 self.transport_direction = float(direction_field.getSFFloat())
+        else:
+            self.transport_direction = float(
+                metadata.get("transport_direction", 1.0)
+            )
+
         if conveyor_system is None:
             conveyor_size = conveyor.getField("size").getSFVec3f()
             belt_width_m = float(conveyor_size[1])
+        elif "belt_width_m" in metadata:
+            belt_width_m = float(metadata["belt_width_m"])
         else:
-            belt_width_m = conveyor.getField("beltWidth").getSFFloat()
+            raise RuntimeError(
+                "Ширина ленты не задана в customData.belt_width_m"
+            )
         self.belt_width_mm = 1000.0 * belt_width_m
 
         self.segmenter = BackgroundSegmenter(

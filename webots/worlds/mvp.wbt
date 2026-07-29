@@ -20,6 +20,7 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
 EXTERNPROTO "../protos/MvpConveyorSystem.proto"
+EXTERNPROTO "../protos/MvpSortingTray.proto"
 EXTERNPROTO "../protos/SensorRig.proto"
 IMPORTABLE EXTERNPROTO "../protos/Product.proto"
 
@@ -31,22 +32,26 @@ WorldInfo {
     ContactProperties {
       material1 "product material"
       material2 "материал движущейся ленты"
-      coulombFriction [ 1.2 ]
+      coulombFriction [
+        1.2
+      ]
       bounce 0
       softCFM 0.0001
     }
     ContactProperties {
       material1 "product material"
       material2 "материал сортировочного лотка"
-      coulombFriction [ 0.9 ]
+      coulombFriction [
+        0.9
+      ]
       bounce 0
       softCFM 0.0001
     }
   ]
 }
 Viewpoint {
-  orientation -0.07806429400536061 -0.05330578993342061 0.9955222040522343 3.216168898020583
-  position 6.623232714962014 -4.5238061465514114 1.91827349715532
+  orientation -0.10001184313966008 0.9877633011942685 -0.11967160083164581 0.751834483572732
+  position -0.6913830273802108 -4.744689404469875 0.7499258191493137
 }
 TexturedBackground {
   texture "empty_office"
@@ -73,8 +78,6 @@ Floor {
   }
 }
 Door {
-  hidden translation_5 0.0011420821850025853 4.454559944477854e-05 7.771561172376096e-16
-  hidden rotation_5 0 0 -1 0.00029910635992931486
   translation 10.04 -4 3.27
   rotation 0 0 1 3.141592
   name "door(1)"
@@ -101,8 +104,6 @@ OilBarrel {
   rotation 0 0 1 -0.340335
 }
 Door {
-  hidden translation_5 0.0011420821850029184 4.454559944500058e-05 7.771561172376096e-16
-  hidden rotation_5 0 0 -1 0.00029910635992931486
   translation -10.05 0 0.02
   position -0.000448659543250464
   doorAppearance GlossyPaint {
@@ -150,16 +151,10 @@ WoodenPalletStack {
   palletNumber 20
 }
 LeverValve {
-  hidden translation_1 0 2.8845154226495873e-08 -2.0795865030009963e-14
-  hidden rotation_1 -1 0 0 1.4422599831298736e-06
   translation -7.5791585 3 0.692
   rotation 0 0 1 -1.5708
 }
 LargeValve {
-  hidden translation_1 -1.3877787807814457e-16 -1.8313589178464464e-08 -1.765254609153999e-14
-  hidden rotation_1 1 0 0 1.9277288471218176e-06
-  hidden linearVelocity_1 -1.7591838213958862e-12 2.781792430178643e-15 -7.836015028522845e-14
-  hidden angularVelocity_1 -4.0708332961050254e-15 -1.1073549345341024e-09 2.4987460963358887e-15
   translation -5.7149744 2.9726835 0.706
   rotation 0 0 1 -1.5708
 }
@@ -203,10 +198,6 @@ PipeSection {
   height 0.8
 }
 SmallValve {
-  hidden translation_1 0.0059999999999999975 5.593701118216706e-10 -0.020399999999999988
-  hidden rotation_1 1 0 0 3.141629454840223
-  hidden linearVelocity_1 -2.373277111542496e-16 2.449804558943496e-21 -1.2927111517369453e-15
-  hidden angularVelocity_1 3.0155855299366203e-16 -1.162092161762769e-12 -4.2994469822294e-15
   translation -4.8638332 3 0.707
   rotation 0 0 1 -1.5708
 }
@@ -235,10 +226,6 @@ Cabinet {
   ]
 }
 Cabinet {
-  hidden translation_7 -1.5929093899921776e-05 -2.5501128986249455e-10 0
-  hidden rotation_7 0 0 1 3.201827870136288e-05
-  hidden translation_11 -1.5929093899481086e-05 2.550113453736458e-10 0
-  hidden rotation_11 0 0 -1 3.201829257122509e-05
   translation 1.49 3.84 0
   rotation 0 0 1 -1.5707963267948966
   columnsWidths [
@@ -390,20 +377,60 @@ StraightStairs {
     }
   ]
 }
-# Единый переносимый блок пяти дорожек, переходов, корпусов и лотков.
-DEF CONVEYOR_SYSTEM MvpConveyorSystem {
-  speed 1
+DEF CONVEYOR_SYSTEM Robot {
+  children [
+    MvpConveyorSystem {
+    }
+  ]
+  name "конвейерная система MVP"
+  controller "mvp_conveyor_controller"
+  controllerArgs [
+    "--speed"
+    "1"
+    "--reverse-motor"
+    "belt_b_motor"
+  ]
+  customData "{\"transport_direction\":-1,\"speed_m_s\":1,\"belt_width_m\":0.52}"
+  supervisor TRUE
+  synchronization TRUE
+  locked TRUE
 }
-
-# Локальная +X SensorRig совпадает с движением товара по мировой -X.
+MvpSortingTray {
+  translation 0.347071 -4.707753 0.504
+  rotation 0 0 1 0.855211333
+  name "лоток C"
+  controllerArgs [
+    "--classes"
+    "C"
+    "--hold"
+    "0.60"
+    "--reverse"
+    "--reference-def"
+    "CONVEYOR_SYSTEM"
+  ]
+  baseColor 1 0.0946212 0.184497
+}
+MvpSortingTray {
+  translation -1.052930 -4.707753 0.504
+  rotation 0 0 1 0.855211333
+  name "лоток D"
+  controllerArgs [
+    "--classes"
+    "D"
+    "--hold"
+    "0.60"
+    "--reverse"
+    "--reference-def"
+    "CONVEYOR_SYSTEM"
+  ]
+  baseColor 0.475959 0.969894 0
+}
 DEF RECONSTRUCTION SensorRig {
   translation 3.1 -5.03 0.501
   rotation 0 0 1 3.1415926536
   name "измерительный портал MVP"
   mode "continuous"
 }
-
-# Спавнер только создаёт физические Product; движение выполняют Track.
 DEF SPAWNER Robot {
   translation 3.43 -5.03 0.8
   name "подача товаров на conv_start"

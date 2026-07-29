@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -84,9 +85,16 @@ def parse_args() -> argparse.Namespace:
 class ProductSpawner:
     def __init__(self) -> None:
         self.args = parse_args()
-        self.sequence = [s.strip() for s in self.args.sequence.split(",") if s.strip()]
+        sequence = os.environ.get(
+            "SIMCV_WEBOTS_SPAWN_SEQUENCE", self.args.sequence
+        )
+        self.sequence = [s.strip() for s in sequence.split(",") if s.strip()]
         if not self.sequence:
-            raise ValueError("--sequence пуст")
+            raise ValueError("последовательность товаров пуста")
+        count = os.environ.get("SIMCV_WEBOTS_SPAWN_COUNT")
+        self.spawn_count = (
+            max(0, int(count)) if count is not None else self.args.count
+        )
         self.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
         for slug in self.sequence:
             if slug not in self.catalog:
@@ -119,7 +127,7 @@ class ProductSpawner:
         self.children.importMFNodeFromString(-1, vrml)
         self.spawned += 1
         print(
-            f"[product_spawner] #{self.spawned}/{self.args.count} "
+            f"[product_spawner] #{self.spawned}/{self.spawn_count} "
             f"slug={slug} xyz=({self.args.spawn_x:.2f}, "
             f"{self.args.spawn_y:.2f}, {self.args.spawn_z:.3f})"
         )
@@ -150,13 +158,13 @@ class ProductSpawner:
     def run(self) -> None:
         print(
             f"[product_spawner] sequence={self.sequence} interval={self.args.interval} "
-            f"count={self.args.count}"
+            f"count={self.spawn_count}"
         )
         while self.robot.step(self.time_step) != -1:
             self._discover_products()
             if self.args.rescue_legacy_loop:
                 self._rescue_stalled()
-            if self.spawned >= self.args.count:
+            if self.spawned >= self.spawn_count:
                 continue
             now = self.robot.getTime()
             if now >= self.next_spawn_t:

@@ -1,0 +1,784 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackground.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/floors/protos/Floor.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/ThreadMetalPlate.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Door.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/GlossyPaint.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/obstacles/protos/OilBarrel.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pipes/protos/LJoint.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pallet/protos/WoodenPallet.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pallet/protos/WoodenPalletStack.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/LeverValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/LargeValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pipes/protos/PipeSection.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/SmallValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Wall.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/Roughcast.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/cabinet/protos/Cabinet.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/hospital/protos/EmergencyExitSign.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
+
+WorldInfo {
+  title "Редактируемая механика MVP без пользовательских PROTO"
+}
+Viewpoint {
+  orientation -0.31600360659791144 -0.34184644028277106 0.8850326162820839 4.386148989551168
+  position -1.1533848777711346 -1.0793363380256646 4.4568705651224745
+}
+TexturedBackground {
+  texture "empty_office"
+}
+PointLight {
+  attenuation 0 0 1
+  intensity 10
+  location -3 -5 3
+  radius 200
+  castShadows TRUE
+}
+PointLight {
+  attenuation 0 0 1
+  intensity 9.6
+  location 1 -5 3
+  castShadows TRUE
+}
+Floor {
+  translation 0 -4.3 0
+  name "floor(1)"
+  size 20 16.4
+  tileSize 1 1
+  appearance ThreadMetalPlate {
+  }
+}
+Door {
+  hidden translation_5 0.0011420821850025853 4.454559944477854e-05 7.771561172376096e-16
+  hidden rotation_5 0 0 -1 0.00029910635992931486
+  translation 10.04 -4 3.27
+  rotation 0 0 1 3.141592
+  name "door(1)"
+  position -0.00044865954324998115
+  doorAppearance GlossyPaint {
+    baseColor 0.16 0.16 0.16
+  }
+  frameAppearance GlossyPaint {
+    baseColor 0.35 0.3503166247043564 0.35
+  }
+}
+OilBarrel {
+  translation 9.337425 2.8961435 0.44
+  rotation 0 0 1 2.87325
+  name "oil barrel(1)"
+}
+OilBarrel {
+  translation 8.4218847 2.1373536 0.44
+  rotation 0 0 1 2.87325
+  name "oil barrel(2)"
+}
+OilBarrel {
+  translation 8.2750954 3.0222101 0.44
+  rotation 0 0 1 -0.340335
+}
+Door {
+  hidden translation_5 0.0011420821850029184 4.454559944500058e-05 7.771561172376096e-16
+  hidden rotation_5 0 0 -1 0.00029910635992931486
+  translation -10.05 0 0.02
+  position -0.000448659543250464
+  doorAppearance GlossyPaint {
+    baseColor 0.16 0.16 0.16
+  }
+  frameAppearance GlossyPaint {
+    baseColor 0.35 0.3503166247043564 0.35
+  }
+}
+Floor {
+  translation 0 -4.22 7
+  rotation 1 0 0 3.141592
+  size 20 16.4
+  tileSize 1 1
+  appearance PBRAppearance {
+    baseColorMap ImageTexture {
+      url [
+        "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/default/worlds/textures/asphalt.jpg"
+      ]
+    }
+    roughness 1
+    metalness 0
+  }
+}
+LJoint {
+  translation -7.571 3.19 0.712
+  rotation 0 0 1 -1.5708
+  name "L joint pipe(1)"
+}
+LJoint {
+  translation -7.571 3.277 2.422
+  rotation -0.577350278331609 0.577350264618634 0.577350264618634 2.094395086923155
+}
+WoodenPallet {
+  translation -3.05 -12.1 0.52
+  rotation 0.44721372362178063 0.44721372362178063 0.7745965212991105 -1.82348
+}
+WoodenPalletStack {
+  translation -6.8424942 -11.754332 0
+  name "wooden pallet stack(1)"
+  palletNumber 6
+}
+WoodenPalletStack {
+  translation -5.2560137 -11.74814 0
+  palletNumber 20
+}
+LeverValve {
+  hidden translation_1 0 2.8845154226495873e-08 -2.0795865030009963e-14
+  hidden rotation_1 -1 0 0 1.4422599831298736e-06
+  translation -7.5791585 3 0.692
+  rotation 0 0 1 -1.5708
+}
+LargeValve {
+  hidden translation_1 -1.3877787807814457e-16 -1.8313589178464464e-08 -1.765254609153999e-14
+  hidden rotation_1 1 0 0 1.9277288471218176e-06
+  hidden linearVelocity_1 -1.7591838213958862e-12 2.781792430178643e-15 -7.836015028522845e-14
+  hidden angularVelocity_1 -4.0708332961050254e-15 -1.1073549345341024e-09 2.4987460963358887e-15
+  translation -5.7149744 2.9726835 0.706
+  rotation 0 0 1 -1.5708
+}
+PipeSection {
+  translation -7.5740452 3 0.18
+  name "pipe section(1)"
+  height 1.2
+}
+PipeSection {
+  translation -5.2940471 3 0.7
+  rotation 0 1 0 1.5708
+  name "pipe section(2)"
+  height 0.9
+  radius 0.02
+}
+PipeSection {
+  translation -7.5720026 3.234 1.56
+  name "pipe section(3)"
+  height 1.6
+}
+PipeSection {
+  translation -4.8579962 3 0.35
+  name "pipe section(4)"
+  height 0.7
+  radius 0.02
+}
+PipeSection {
+  translation -6.6249962 3 0.70600102
+  name "pipe section(5)"
+  height 1.7
+}
+PipeSection {
+  translation -7.572 3.74 2.4659975
+  rotation 1 0 0 -1.5708
+  name "pipe section(6)"
+  height 0.8
+}
+PipeSection {
+  translation -5.714996 3.37 0.65600436
+  rotation 1 0 0 1.5708
+  height 0.8
+}
+SmallValve {
+  hidden translation_1 0.0059999999999999975 5.593701118216706e-10 -0.020399999999999988
+  hidden rotation_1 1 0 0 3.141629454840223
+  hidden linearVelocity_1 -2.373277111542496e-16 2.449804558943496e-21 -1.2927111517369453e-15
+  hidden angularVelocity_1 3.0155855299366203e-16 -1.162092161762769e-12 -4.2994469822294e-15
+  translation -4.8638332 3 0.707
+  rotation 0 0 1 -1.5708
+}
+Wall {
+  translation 0 3.82 0
+  name "wall(1)"
+  size 20 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 5 1.75
+    }
+  }
+}
+Cabinet {
+  translation -0.46 3.84 0
+  rotation 0 0 1 -1.5707963267948966
+  name "cabinet(1)"
+  columnsWidths [
+    1.3, 0.17, 0.17
+  ]
+  layout [
+    "Shelf (1, 5, 3, 0)"
+    "Shelf (1, 4, 3, 0)"
+    "Shelf (1, 3, 3, 0)"
+    "Shelf (1, 2, 3, 0)"
+  ]
+}
+Cabinet {
+  hidden translation_7 -1.5929093899921776e-05 -2.5501128986249455e-10 0
+  hidden rotation_7 0 0 1 3.201827870136288e-05
+  hidden translation_11 -1.5929093899481086e-05 2.550113453736458e-10 0
+  hidden rotation_11 0 0 -1 3.201829257122509e-05
+  translation 1.49 3.84 0
+  rotation 0 0 1 -1.5707963267948966
+  columnsWidths [
+    1, 1
+  ]
+  layout [
+    "RightSidedDoor (1, 1, 1, 5, 1.5)"
+    "LeftSidedDoor (2, 1, 1, 5, 1.5)"
+  ]
+}
+Wall {
+  translation 0 -12.5 0
+  name "wall(2)"
+  size 20 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 5 1.75
+    }
+  }
+}
+Wall {
+  translation -10 -4.3 0
+  rotation 0 0 1 1.5708
+  name "wall(3)"
+  size 16.5 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 4.125 1.725
+    }
+  }
+}
+Wall {
+  translation 10 -4.3 0
+  rotation 0 0 1 -1.5708
+  size 16.5 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 4.125 1.725
+    }
+  }
+}
+EmergencyExitSign {
+  translation 9.82 -4.02 5.45
+  rotation 0.5773509358560258 -0.577349935856137 -0.577349935856137 2.09439
+}
+EmergencyExitSign {
+  translation -9.83 -0.01 2.3
+  rotation 0.5773489358550934 0.5773519358547601 0.5773499358549823 2.0944
+  name "emergency exit sign(1)"
+}
+Solid {
+  translation 9.25 -3.95 3.21
+  rotation 1 0 0 1.5707963267948966
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.8 0.8 0.8
+        baseColorMap ImageTexture {
+          url [
+            "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/default/worlds/textures/steel_floor.jpg"
+          ]
+        }
+        roughness 0.5
+        metalness 0
+        textureTransform TextureTransform {
+          scale 2 2
+        }
+      }
+      geometry Box {
+        size 1.5 0.12 2.6
+      }
+    }
+  ]
+}
+StraightStairsRail {
+  translation 8.52 -2.73 3.27
+  rotation 0 0 1 -1.5708
+  name "straight stairs rail(1)"
+  run 2.5
+  rise 0
+  newelHeight 0.89
+  balusterHeight 0.9
+  nBalusters 9
+  appearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+    }
+  }
+}
+StraightStairsRail {
+  translation 8.57 -5.23 3.27
+  run 1.3
+  rise 0
+  newelHeight 0.89
+  balusterHeight 0.9
+  nBalusters 5
+  appearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+    }
+  }
+}
+StraightStairs {
+  translation 9.201 0.17 0
+  rotation 0 0 1 -1.5708
+  stepSize 0.3 1.34 0.01
+  stepRise 0.297
+  nSteps 10
+  stepAppearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+      scale 3 1
+    }
+  }
+  stringerAppearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+      scale 3 3
+    }
+  }
+  leftRail []
+  rightRail [
+    StraightStairsRail {
+      run 3
+      rise 2.97
+      newelHeight 0.862
+      balusterHeight 0.83
+      nBalusters 12
+      appearance PBRAppearance {
+        baseColor 0.8 0.8 0.8
+        roughness 0.5
+        metalness 0
+        textureTransform TextureTransform {
+          rotation 1.5708
+        }
+      }
+    }
+  ]
+}
+# Пять конвейеров повторяют исходную ручную структуру мира: каждый корпус и
+# его нативный Track находятся в отдельном Robot (Robot является Solid).
+Robot {
+  translation 5.12861e-06 -5.03 0
+  rotation 0 0 -1 -1.5707953071795862
+  children [
+    Track {
+      translation 0 3.67318e-08 0.45
+      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
+      children [
+        TrackWheel {
+          position -2.3125 0
+          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 2.3125 0
+          rotation 1 0 0 1.60442
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.5 0.5 0.5
+          roughness 0.9
+        }
+        geometry Box {
+          size 0.052 0.52 0.012
+        }
+      }
+      geometriesCount 195
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance ThreadMetalPlate {
+            colorOverride 0 0.441306 0.972335
+            IBLStrength 8
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/conv1_less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "conv_main"
+}
+# Поворотные лопатки оставлены отдельными Robot → HingeJoint → Solid, чтобы
+# их положение и ось можно было редактировать мышью в дереве сцены.
+Robot {
+  translation 0.347071 -4.707753 0.504
+  rotation 0 0 1 0.855211333
+  children [
+    HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+      }
+      endPoint Solid {
+        children [
+          Shape {
+            appearance Roughcast {
+              colorOverride 1 0.0946212 0.184497
+            }
+            geometry Mesh {
+              url [
+                "../assets/conveyors/mvp/covsh_less_m.stl"
+              ]
+            }
+          }
+        ]
+        name "covsh_C"
+      }
+    }
+  ]
+  name "joint_covsh_C"
+}
+Robot {
+  translation -1.052930 -4.707753 0.504
+  rotation 0 0 1 0.855211333
+  children [
+    HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+      }
+      endPoint Solid {
+        children [
+          Shape {
+            appearance Roughcast {
+              colorOverride 0.475959 0.969894 0
+            }
+            geometry Mesh {
+              url [
+                "../assets/conveyors/mvp/covsh_less_m.stl"
+              ]
+            }
+          }
+        ]
+        name "covsh_D"
+      }
+    }
+  ]
+  name "joint_covsh_D"
+}
+Robot {
+  translation -2.68 -5.37 0
+  rotation 0 0 -1 5.30716e-06
+  children [
+    Track {
+      translation 6.32932e-14 3.67318e-08 0.45
+      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
+      children [
+        TrackWheel {
+          position -1.092 0
+          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 1.092 0
+          rotation 1 0 0 1.60442
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.5 0.5 0.5
+          roughness 0.9
+        }
+        geometry Box {
+          size 0.0402 0.52 0.012
+        }
+      }
+      geometriesCount 117
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance ThreadMetalPlate {
+            colorOverride 0.335149 0.429374 0.978454
+            IBLStrength 8
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/conv3_less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "conv_B"
+}
+Robot {
+  translation 0.95001 -3.125 -0.23
+  rotation 0 0 -1 5.30716e-06
+  children [
+    Track {
+      translation -0.28 -0.93 0.68
+      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
+      children [
+        TrackWheel {
+          position -0.612 0
+          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          rotation 1 0 0 1.60442
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.5 0.5 0.5
+          roughness 0.9
+        }
+        geometry Box {
+          size 0.04 0.52 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance ThreadMetalPlate {
+            colorOverride 0.230152 0.128481 0.954986
+            IBLStrength 10
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/conv2_less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "conv_C"
+}
+Robot {
+  translation -0.45999 -3.125 -0.23
+  rotation 0 0 -1 5.30716e-06
+  children [
+    Track {
+      translation -0.28 -0.93 0.68
+      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
+      children [
+        TrackWheel {
+          position -0.612 0
+          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          rotation 1 0 0 1.60442
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.5 0.5 0.5
+          roughness 0.9
+        }
+        geometry Box {
+          size 0.04 0.52 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance ThreadMetalPlate {
+            colorOverride 0.230152 0.128481 0.954986
+            IBLStrength 10
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/conv2_less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "conv_D"
+}
+DirectionalLight {
+  direction -4 -4 5
+  castShadows TRUE
+  castLensFlares TRUE
+}
+Robot {
+  translation 3.975 -5.31 -0.235
+  rotation 0 0 1 -1.5708053071795867
+  children [
+    Track {
+      translation -0.28 -0.93 0.685
+      rotation 0.70710578118615 0.707107781185531 5.085758426212298e-09 3.14159
+      children [
+        TrackWheel {
+          position -0.612 0
+          rotation 0.008720205072069342 -0.6950894042957279 -0.7188704181278511 -3.123995307179586
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          rotation 1 0 0 1.60442
+          radius 0.051
+          children [
+            Shape {
+              appearance ThreadMetalPlate {
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.5 0.5 0.5
+          roughness 0.9
+        }
+        geometry Box {
+          size 0.04 0.52 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance ThreadMetalPlate {
+            colorOverride 0.230152 0.128481 0.954986
+            IBLStrength 10
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/conv2_less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "conv_start"
+}

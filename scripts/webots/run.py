@@ -33,7 +33,21 @@ def find_webots() -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--product", choices=PRODUCTS, default="cylinder")
+    parser.add_argument(
+        "--product",
+        choices=PRODUCTS,
+        default=None,
+        help=(
+            "товар для однотоварного мира; вместе с --mvp временно заменяет "
+            "последовательность спавнера, не изменяя mvp.wbt"
+        ),
+    )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=None,
+        help="число товаров при запуске --mvp с --product (по умолчанию 1)",
+    )
     parser.add_argument(
         "--mvp", action="store_true",
         help="открыть полный физический мир mvp.wbt",
@@ -60,7 +74,8 @@ def main(argv=None) -> int:
     elif args.rig_editor:
         world = ROOT / "webots" / "worlds" / "sensor_rig_calibration.wbt"
     else:
-        world = ROOT / "webots" / "worlds" / f"conveyor_{args.product}.wbt"
+        product = args.product or "cylinder"
+        world = ROOT / "webots" / "worlds" / f"conveyor_{product}.wbt"
     if not world.exists():
         subprocess.run(
             [str(ROOT / ".venv" / "bin" / "python"),
@@ -84,6 +99,11 @@ def main(argv=None) -> int:
         str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
     )
     environment["SIMCV_WEBOTS_RECON_WINDOW"] = "0" if args.batch else "1"
+    if args.mvp and args.product:
+        environment["SIMCV_WEBOTS_SPAWN_SEQUENCE"] = args.product
+        environment["SIMCV_WEBOTS_SPAWN_COUNT"] = str(
+            1 if args.count is None else max(0, args.count)
+        )
     return subprocess.run(
         command, cwd=ROOT, env=environment, check=False
     ).returncode

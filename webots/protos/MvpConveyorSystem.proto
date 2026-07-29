@@ -1,20 +1,14 @@
 #VRML_SIM R2025a utf8
 
-EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/ThreadMetalPlate.proto"
 EXTERNPROTO "MvpTrack.proto"
-EXTERNPROTO "MvpSortingTray.proto"
 
-# Переносимый механический узел MVP. Пять исходных корпусов и исходные
-# расстояния между дорожками не изменяются; пассивных переходных пластин нет.
+# Переносимая геометрия пяти конвейеров MVP: исходные STL-корпуса и
+# соответствующие им дорожки Track. Контроллеры, рабочая скорость,
+# сортировочные лопатки и логика запуска задаются содержащим миром.
 
 PROTO MvpConveyorSystem [
   field SFVec3f    translation       0 0 0
   field SFRotation rotation          0 0 1 0
-  field SFString   name              "конвейерная система MVP"
-  field SFFloat    speed             1
-  # Знак движения на главной линии в локальной системе всего PROTO.
-  # Нужен измерительному порталу для расчёта времени прихода товара к лотку.
-  field SFString   transportDirection "-1"
   field SFFloat    beltWidth         0.52
   field SFVec3f    mainTranslation   0.00000512861 -5.03 0
   field SFRotation mainRotation      0 0 1 1.5707953072
@@ -26,36 +20,8 @@ PROTO MvpConveyorSystem [
   field SFRotation cRotation         0 0 1 -0.00000530716
   field SFVec3f    dTranslation      -0.45999 -3.125 -0.23
   field SFRotation dRotation         0 0 1 -0.00000530716
-  field SFVec3f    cTrayTranslation  0.347071 -4.707753 0.504
-  field SFRotation cTrayRotation     0 0 1 1.8325953072
-  field SFVec3f    dTrayTranslation  -1.052930 -4.707753 0.504
-  field SFRotation dTrayRotation     0 0 1 1.8325953072
-  field SFVec3f    startBridgeTranslation 2.37275 -5.03 0.499
-  field SFVec3f    startBridgeSize   0.0225 0.52 0.004
-  field SFVec3f    bBridgeTranslation -2.39175 -5.03 0.499
-  field SFVec3f    bBridgeSize       0.0605 0.52 0.004
-  field SFVec3f    cBridgeTranslation 0.670005 -4.744 0.499
-  field SFVec3f    cBridgeSize       0.52 0.056 0.004
-  field SFVec3f    dBridgeTranslation -0.739995 -4.744 0.499
-  field SFVec3f    dBridgeSize       0.52 0.056 0.004
-  field SFString   controller        "mvp_conveyor_controller"
-  field SFString   trayController    "tray_controller"
-  field MFString   cTrayControllerArgs [
-    "--classes" "C"
-    "--trigger-x" "0.347071"
-    "--hold" "0.60"
-    "--reverse"
-    "--reference-def" "CONVEYOR_SYSTEM"
-  ]
-  field MFString   dTrayControllerArgs [
-    "--classes" "D"
-    "--trigger-x" "-1.052930"
-    "--hold" "0.60"
-    "--reverse"
-    "--reference-def" "CONVEYOR_SYSTEM"
-  ]
 ] {
-  Robot {
+  Pose {
     translation IS translation
     rotation IS rotation
     children [
@@ -74,16 +40,16 @@ PROTO MvpConveyorSystem [
             width IS beltWidth
             treadLength 0.052
             geometriesCount 195
-            maxVelocity IS speed
           }
           Transform {
             translation 0 0 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
-                appearance ThreadMetalPlate {
-                  colorOverride 0 0.441306 0.972335
-                  IBLStrength 8
+                appearance PBRAppearance {
+                  baseColor 0 0.441306 0.972335
+                  roughness 0.42
+                  metalness 0.68
                 }
                 geometry Mesh {
                   url [ "../assets/conveyors/mvp/conv1_less.stl" ]
@@ -110,16 +76,16 @@ PROTO MvpConveyorSystem [
             width IS beltWidth
             treadLength 0.04
             geometriesCount 70
-            maxVelocity IS speed
           }
           Transform {
             translation 0 0 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
-                appearance ThreadMetalPlate {
-                  colorOverride 0.230152 0.128481 0.954986
-                  IBLStrength 10
+                appearance PBRAppearance {
+                  baseColor 0.230152 0.128481 0.954986
+                  roughness 0.42
+                  metalness 0.68
                 }
                 geometry Mesh {
                   url [ "../assets/conveyors/mvp/conv2_less.stl" ]
@@ -144,16 +110,16 @@ PROTO MvpConveyorSystem [
             width IS beltWidth
             treadLength 0.0402
             geometriesCount 117
-            maxVelocity IS speed
           }
           Transform {
             translation 0 0 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
-                appearance ThreadMetalPlate {
-                  colorOverride 0.335149 0.429374 0.978454
-                  IBLStrength 8
+                appearance PBRAppearance {
+                  baseColor 0.335149 0.429374 0.978454
+                  roughness 0.42
+                  metalness 0.68
                 }
                 geometry Mesh {
                   url [ "../assets/conveyors/mvp/conv3_less.stl" ]
@@ -178,16 +144,16 @@ PROTO MvpConveyorSystem [
             width IS beltWidth
             treadLength 0.04
             geometriesCount 70
-            maxVelocity IS speed
           }
           Transform {
             translation 0 0 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
-                appearance ThreadMetalPlate {
-                  colorOverride 0.230152 0.128481 0.954986
-                  IBLStrength 10
+                appearance PBRAppearance {
+                  baseColor 0.230152 0.128481 0.954986
+                  roughness 0.42
+                  metalness 0.68
                 }
                 geometry Mesh {
                   url [ "../assets/conveyors/mvp/conv2_less.stl" ]
@@ -212,16 +178,16 @@ PROTO MvpConveyorSystem [
             width IS beltWidth
             treadLength 0.04
             geometriesCount 70
-            maxVelocity IS speed
           }
           Transform {
             translation 0 0 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
-                appearance ThreadMetalPlate {
-                  colorOverride 0.230152 0.128481 0.954986
-                  IBLStrength 10
+                appearance PBRAppearance {
+                  baseColor 0.230152 0.128481 0.954986
+                  roughness 0.42
+                  metalness 0.68
                 }
                 geometry Mesh {
                   url [ "../assets/conveyors/mvp/conv2_less.stl" ]
@@ -232,92 +198,6 @@ PROTO MvpConveyorSystem [
         ]
       }
 
-      # Короткие неподвижные пластины закрывают реальные разрывы между
-      # капсульными контурами Track. Это особенно важно для ручки шириной
-      # 13 мм: без перехода она может провалиться в стык 18.5–56.5 мм.
-      DEF BRIDGE_START Solid {
-        translation IS startBridgeTranslation
-        children [
-          Shape {
-            appearance DEF BRIDGE_APPEARANCE PBRAppearance {
-              baseColor 0.34 0.36 0.39
-              roughness 0.58
-              metalness 0.65
-            }
-            geometry DEF BRIDGE_START_BOX Box {
-              size IS startBridgeSize
-            }
-          }
-        ]
-        name "переход start-main"
-        contactMaterial "материал переходной пластины"
-        boundingObject USE BRIDGE_START_BOX
-      }
-      DEF BRIDGE_B Solid {
-        translation IS bBridgeTranslation
-        children [
-          Shape {
-            appearance USE BRIDGE_APPEARANCE
-            geometry DEF BRIDGE_B_BOX Box {
-              size IS bBridgeSize
-            }
-          }
-        ]
-        name "переход main-B"
-        contactMaterial "материал переходной пластины"
-        boundingObject USE BRIDGE_B_BOX
-      }
-      DEF BRIDGE_C Solid {
-        translation IS cBridgeTranslation
-        children [
-          Shape {
-            appearance USE BRIDGE_APPEARANCE
-            geometry DEF BRIDGE_C_BOX Box {
-              size IS cBridgeSize
-            }
-          }
-        ]
-        name "переход main-C"
-        contactMaterial "материал переходной пластины"
-        boundingObject USE BRIDGE_C_BOX
-      }
-      DEF BRIDGE_D Solid {
-        translation IS dBridgeTranslation
-        children [
-          Shape {
-            appearance USE BRIDGE_APPEARANCE
-            geometry DEF BRIDGE_D_BOX Box {
-              size IS dBridgeSize
-            }
-          }
-        ]
-        name "переход main-D"
-        contactMaterial "материал переходной пластины"
-        boundingObject USE BRIDGE_D_BOX
-      }
-
-      MvpSortingTray {
-        translation IS cTrayTranslation
-        rotation IS cTrayRotation
-        name "лоток C"
-        controller IS trayController
-        controllerArgs IS cTrayControllerArgs
-        baseColor 1 0.0946212 0.184497
-      }
-      MvpSortingTray {
-        translation IS dTrayTranslation
-        rotation IS dTrayRotation
-        name "лоток D"
-        controller IS trayController
-        controllerArgs IS dTrayControllerArgs
-        baseColor 0.475959 0.969894 0
-      }
     ]
-    name IS name
-    controller IS controller
-    customData IS transportDirection
-    supervisor TRUE
-    synchronization TRUE
-    locked TRUE
   }
 }
