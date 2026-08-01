@@ -17,6 +17,12 @@ PROTO MvpSortingTray [
   field SFFloat    maxVelocity       4
   field SFFloat    maxTorque         60
   field SFFloat    mass              1
+  # Ограничение углового ускорения (рад/с^2). Без него Webots разгоняет
+  # мотор мгновенно (maxTorque как импульс на старте и такой же жёсткий стоп
+  # в конце взмаха) — это лишняя ударная нагрузка на хрупкий товар и на сам
+  # механизм, а tray_controller.py в этом случае недооценивает реальное
+  # время взмаха. -1 воспроизводит прежнее мгновенное поведение.
+  field SFFloat    hingeAcceleration 10
 ] {
   Robot {
     translation IS translation
@@ -43,6 +49,7 @@ PROTO MvpSortingTray [
             maxPosition IS deployAngle
             maxVelocity IS maxVelocity
             maxTorque IS maxTorque
+            acceleration IS hingeAcceleration
           }
           PositionSensor {
             name "hinge_sensor"

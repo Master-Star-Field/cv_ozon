@@ -69,6 +69,15 @@ class ProfilerFootprintMeasurement:
     dims: np.ndarray
     occupancy: np.ndarray
     rectangle_world: np.ndarray
+    contour_local_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2), dtype=float))
+    """Упрощённый выпуклый контур товара, центроид в нуле, без де-ротации.
+
+    Ориентация — «как заспавнен» (см. simcv/tray_planner.py, обоснование в
+    docs/tray_activation_algorithm.md, раздел про v2): товар не поворачивается
+    на прямом участке ленты до контакта с ковшом, поэтому центрированный,
+    но не повёрнутый контур уже согласован с системой отсчёта, в которой
+    ``simcv.tray_planner`` отслеживает позу товара.
+    """
 
 
 def _slice_polygon(mask2d: np.ndarray, voxel: float):
@@ -166,6 +175,17 @@ def measure_profiler_footprint(
         hm.y_coords[pixel_points[:, 1]],
     )).astype(np.float32)
 
+    centroid = world_points.mean(axis=0)
+    centered = (world_points - centroid).astype(float)
+    try:
+        contour_local_mm = geometry.convex_hull_2d(centered, max_vertices=16)
+    except Exception:
+        # Слишком мало точек или они коллинеарны (QhullError) — контур
+        # вырожден, но поле не должно падать: отдаём исходные центрированные
+        # точки как есть, вызывающая сторона (tray_planner) работает с любым
+        # выпуклым многоугольником, включая вырожденный.
+        contour_local_mm = centered
+
     dx = (
         abs(float(np.median(np.diff(hm.x_coords))))
         if len(hm.x_coords) > 1 else 0.0
@@ -199,6 +219,7 @@ def measure_profiler_footprint(
         dims=np.array([width, length, height]),
         occupancy=mask,
         rectangle_world=rectangle_world,
+        contour_local_mm=contour_local_mm,
     )
 
 

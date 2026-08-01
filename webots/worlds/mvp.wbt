@@ -22,6 +22,7 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "../protos/MvpConveyorSystem.proto"
 EXTERNPROTO "../protos/MvpSortingTray.proto"
 EXTERNPROTO "../protos/SensorRig.proto"
+EXTERNPROTO "../protos/CollectionBin.proto"
 IMPORTABLE EXTERNPROTO "../protos/Product.proto"
 
 WorldInfo {
@@ -395,8 +396,14 @@ DEF CONVEYOR_SYSTEM Robot {
   synchronization TRUE
   locked TRUE
 }
+# Расстояние между петлями C и D увеличено с исходных 1.400 м до 1.460 м
+# (+30 мм на каждую сторону). Радиус выноса ковша (r=0.707554 м, см.
+# docs/webots_mvp_geometry.md) больше половины исходного расстояния между
+# петлями: окружности выноса пересекались примерно на 15 мм, поэтому ковш D
+# на полном взмахе физически задевал состоящий в покое ковш C (подтверждено
+# визуально в Webots). Новый зазор между окружностями выноса — около 45 мм.
 MvpSortingTray {
-  translation 0.347071 -4.707753 0.504
+  translation 0.377071 -4.707753 0.504
   rotation 0 0 1 0.855211333
   name "лоток C"
   controllerArgs [
@@ -407,11 +414,21 @@ MvpSortingTray {
     "--reverse"
     "--reference-def"
     "CONVEYOR_SYSTEM"
+    "--target-x"
+    "0.670005"
+    "--target-y-near"
+    "-4.718"
+    "--target-y-far"
+    "-3.392"
+    "--target-direction"
+    "1.0"
+    "--source-y"
+    "-5.030"
   ]
   baseColor 1 0.0946212 0.184497
 }
 MvpSortingTray {
-  translation -1.052930 -4.707753 0.504
+  translation -1.082930 -4.707753 0.504
   rotation 0 0 1 0.855211333
   name "лоток D"
   controllerArgs [
@@ -422,8 +439,38 @@ MvpSortingTray {
     "--reverse"
     "--reference-def"
     "CONVEYOR_SYSTEM"
+    "--target-x"
+    "-0.739995"
+    "--target-y-near"
+    "-4.718"
+    "--target-y-far"
+    "-3.392"
+    "--target-direction"
+    "1.0"
+    "--source-y"
+    "-5.030"
   ]
   baseColor 0.475959 0.969894 0
+}
+# У дорожек B/C/D нет физического продолжения за их дальним концом: товар,
+# доехавший до края (например, лёгкая плоская тарелка на дорожке D или любой
+# товар категории B на дорожке B), соскальзывает в открытое пространство и
+# падает на пол помещения (см. docs/webots_mvp_geometry.md, раздел 11).
+# CollectionBin ставит статичный пол вровень с полотном сразу за дальним
+# концом каждой дорожки, поэтому товар останавливается в приёмнике, а не
+# проваливается сквозь линию.
+CollectionBin {
+  translation 0.670005 -3.392 0.501
+  name "приёмник C"
+}
+CollectionBin {
+  translation -0.739995 -3.392 0.501
+  name "приёмник D"
+}
+CollectionBin {
+  translation -2.680 -6.513 0.501
+  rotation 0 0 1 3.14159265359
+  name "приёмник B"
 }
 DEF RECONSTRUCTION SensorRig {
   translation 3.1 -5.03 0.501

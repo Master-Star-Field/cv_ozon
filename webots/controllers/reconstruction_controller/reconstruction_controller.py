@@ -621,11 +621,14 @@ class ReconstructionController:
         heightmap = self.accumulator.finalize(reference_encoder)
         # Координаты и время берутся только из показаний профилометра и
         # энкодера. Поза/меш товара для управления лотком не используются.
-        x_step_mm = max(float(self.accumulator.x_step_mm), 1e-6)
-        length_mm = (
-            float(np.ptp(heightmap.x_coords)) + x_step_mm
-            if len(heightmap.x_coords) else x_step_mm
-        )
+        # length_mm/width_mm — одна и та же пара из повёрнутого
+        # прямоугольника минимальной площади (тот же вызов, что уже
+        # используется для оверлея size_measurement_display в
+        # _show_profiler_dimensions) — согласованная пара сторон нужна
+        # геометрическому MPC лотка (simcv.tray_planner) как 2D-контур
+        # товара, а не только для картинки.
+        footprint = estimate.measure_profiler_footprint(heightmap)
+        width_mm, length_mm = float(footprint.dims[0]), float(footprint.dims[1])
         profiler_pose = np.asarray(
             self.profiler_node.getPose(self.conveyor_node), dtype=float
         ).reshape(4, 4)
@@ -633,6 +636,13 @@ class ReconstructionController:
             "scan_started_s": float(self.first_profile_t),
             "scan_ended_s": float(self.last_profile_t),
             "length_mm": length_mm,
+            "width_mm": width_mm,
+            # Реальный контур (не только пара габаритов) — 2D-модель контакта
+            # simcv.tray_planner (v2) использует его как ProductState.contour,
+            # чтобы верно отследить поворот от эксцентричного контакта с
+            # ковшом (docs/tray_activation_algorithm.md, раздел про v2).
+            # JSON не понимает numpy — сериализуем в список пар [x,y] (мм).
+            "contour_mm": footprint.contour_local_mm.tolist(),
             "speed_mm_s": abs(float(self.conveyor_speed_mm_s)),
             "laser_x_m": float(profiler_pose[0, 3]),
             "direction": float(np.sign(self.transport_direction) or 1.0),

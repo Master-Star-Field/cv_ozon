@@ -239,6 +239,112 @@ def section_max_circularity(
     return best
 
 
+def convex_hull_2d(points_xy: np.ndarray, max_vertices: int | None = 16) -> np.ndarray:
+    """Выпуклая оболочка набора 2D-точек (вершины в порядке обхода).
+
+    ``max_vertices`` дополнительно упрощает оболочку (``cv2.approxPolyDP``,
+    подбором эпсилон бинарным поиском). Нужна и для контура ковша лотка
+    (``tray_planner``), и для контура товара (``estimate.
+    measure_profiler_footprint``) — оба сводятся к дешёвому выпуклому
+    полигону для 2D-модели контакта, где полная детализация исходных точек
+    (сотни точек по кривым краям меша/контура) не нужна и линейно
+    увеличивает стоимость SAT в горячем пути ``tray_planner.rollout()``.
+    Упрощение точек не добавляет — только убирает вершины, поэтому
+    результат остаётся выпуклым и строго внутри исходной оболочки.
+    """
+    from scipy.spatial import ConvexHull
+
+    points_xy = np.asarray(points_xy, dtype=float)
+    hull = ConvexHull(points_xy)
+    verts = points_xy[hull.vertices]
+    if max_vertices is not None and len(verts) > max_vertices:
+        import cv2
+
+        pts = verts.astype(np.float32).reshape(-1, 1, 2)
+        lo, hi = 0.0, float(cv2.arcLength(pts, True))
+        approx = pts
+        for _ in range(30):
+            eps = 0.5 * (lo + hi)
+            candidate = cv2.approxPolyDP(pts, eps, True)
+            if len(candidate) > max_vertices:
+                lo = eps
+            else:
+                hi = eps
+                approx = candidate
+        verts = approx.reshape(-1, 2).astype(float)
+    return verts
+
+
+def convex_angular_segments_2d(
+    points_xy: np.ndarray, pivot: np.ndarray, n_segments: int = 10,
+    max_vertices_per_segment: int | None = 8, hub_radius_frac: float = 0.1,
+) -> list[np.ndarray]:
+    """Разбить (возможно невыпуклый) набор 2D-точек на выпуклые куски
+    относительно ``pivot``.
+
+    Для одиночной выпуклой оболочки (``convex_hull_2d``) вогнутая форма
+    (например, серп ковша лотка — тонкое изогнутое лезвие) аппроксимируется
+    качественно неверно: оболочка обязана «замостить» вогнутый внутренний
+    край прямой, из-за чего площадь раздувается на порядок (замерено для
+    ``covsh_less_m.stl`` — оболочка ~0.066 м² против истинного силуэта
+    ~0.0065 м², то есть в ~10 раз). Вместо одной оболочки строится веер узких
+    секторов по полярному углу от ``pivot`` (естественная параметризация для
+    формы, которая физически вращается вокруг этой же точки — ``tray_pivot``):
+    на достаточно узком угловом срезе кривизна вогнутого края мала, поэтому
+    локальная оболочка остаётся близкой к истинному материалу — в отличие от
+    оболочки по всей форме целиком.
+
+    ``hub_radius_frac`` — доля от максимального радиуса, отделяющая
+    небольшую втулку/фланец крепления у самой оси (в реальном меше ковша —
+    ~3000 из 3176 вершин лежат в круге радиуса ~6 мм вокруг оси и покрывают
+    все 360°, а собственно лезвие — только ~123 вершины в узком угловом
+    секторе ~100°–140° с радиусом до ~0.71 м). Без разделения самих на глаз
+    равномерных по углу секторов не получится: диапазон угла, посчитанный по
+    ВСЕМ точкам, охватывает все 360° из-за втулки, и большинство секторов
+    тратится на пустой (за вычетом втулки) угол, не на лезвие — оболочка
+    внутри тех немногих секторов, что всё-таки задевают лезвие, всё ещё
+    вынуждена перекрывать почти весь его радиальный охват. Втулка (все точки
+    с ``r <= hub_radius_frac * r_max``) выделяется в отдельный первый
+    сегмент, а угловой диапазон для остальных ``n_segments`` секторов
+    считается только по оставшимся (дальним) точкам — так угловые бины
+    концентрируются именно на лезвии.
+
+    Возвращает список полигонов (не все обязательно
+    ``max_vertices_per_segment``-угольные — параметр только ограничивает
+    сверху, как и в ``convex_hull_2d``).
+    """
+    points_xy = np.asarray(points_xy, dtype=float)
+    pivot = np.asarray(pivot, dtype=float)
+    rel = points_xy - pivot
+    r = np.linalg.norm(rel, axis=1)
+    r_max = float(r.max()) if len(r) else 0.0
+    hub_mask = r <= hub_radius_frac * r_max
+    segments = []
+    if hub_mask.any() and len(points_xy[hub_mask]) >= 3:
+        try:
+            segments.append(convex_hull_2d(points_xy[hub_mask], max_vertices=max_vertices_per_segment))
+        except Exception:
+            pass
+
+    far_points = points_xy[~hub_mask]
+    if len(far_points) < 3:
+        return segments
+    far_rel = far_points - pivot
+    angles = np.arctan2(far_rel[:, 1], far_rel[:, 0])
+    edges = np.linspace(angles.min(), angles.max(), n_segments + 1)
+    for i in range(n_segments):
+        lo, hi = edges[i], edges[i + 1]
+        mask = (angles >= lo) & (angles <= hi) if i + 1 < n_segments else (angles >= lo) & (angles <= hi + 1e-9)
+        pts = far_points[mask]
+        if len(pts) < 3:
+            continue
+        try:
+            segments.append(convex_hull_2d(pts, max_vertices=max_vertices_per_segment))
+        except Exception:
+            continue
+    return segments
+
+
 # --- Вспомогательные генераторы фигур для тестов и демонстраций ------------
 
 

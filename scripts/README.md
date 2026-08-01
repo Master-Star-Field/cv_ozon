@@ -21,7 +21,27 @@ python -m scripts.benchmarks.segmentation --csv out/segmentation.csv
 python -m scripts.benchmarks.noise
 python -m scripts.benchmarks.poses \
   --camera-input rgb-segmented --refinement auto
+python -m scripts.benchmarks.dataset_regression
 ```
+
+`dataset_regression` сверяет классификатор B/C/D с `webots/worlds/dataset/manifest.json`
+(492 меша ModelNet40/Thingi10k с заранее посчитанной категорией) — расширенная
+независимая проверка `simcv.classify`/`simcv.geometry` поверх одиннадцати штатных
+товаров `categories.py`. `--limit N` — быстрый прогон на части набора, `--category B|C|D`
+— проверить одну категорию.
+
+```bash
+python -m scripts.benchmarks.tray_planner_products --tray both
+```
+
+Прогоняет геометрический MPC лотков (`simcv.tray_planner`) на всех 11 товарах
+каталога против реальной геометрии C/D из `mvp.wbt` — без Webots, повторяя тот
+же тактовый цикл, что `tray_controller.py._update_engaging` (те же константы
+`HORIZON_S`/`CONTROL_PERIOD_S`/`FALLBACK_LEAD_MARGIN_S`). Печатает, для каждого
+товара и лотка: нашёл ли план допустимую траекторию или сработал откат на
+полный взмах, и итоговое смещение от оси дорожки. Единственный практичный
+способ подбирать константы/сетку планировщика — живой прогон в Webots занимает
+минуты, этот скрипт — секунды (см. `docs/tray_activation_algorithm.md`).
 
 ## Анализ эталонных STL
 
