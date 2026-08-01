@@ -1,34 +1,20 @@
-"""Геометрический MPC для поворотных лотков-отсекателей (v2, SE(2)).
+"""Геометрический MPC поворотных лотков-отсекателей.
 
-Заменяет расчёт единственного жёсткого взмаха ``0 → deploy_angle → 0`` по
-времени лазерного скана на параметризованную траекторию угла ковша, которая
-каждый управляющий такт пересчитывается по реально наблюдаемой позе товара
-(``docs/tray_activation_algorithm.md`` описывает и v1, и это, v2).
+Каждый управляющий такт модуль строит монотонную траекторию ковша по живому
+состоянию ``z=(x, y, psi, phi, phi_dot)``. Управление задаётся тремя числами:
+задержкой старта, пределом скорости и конечным углом. Кандидаты перебираются
+детерминированной сеткой, а движение привода внутри rollout ограничено и по
+скорости, и по ускорению с торможением перед конечным углом.
 
-Модуль ничего не знает про Webots, про конкретный товар и про конкретный
-лоток (C или D) — только про геометрию, переданную в ``SortingNode``, и
-реальный измеренный контур товара (``ProductState.contour``). Один и тот же
-``plan()`` обслуживает любую развилку конвейера, если её геометрия известна.
+Модуль не знает про Webots или категории C/D. Он получает всю геометрию через
+``SortingNode``, а контур товара — в явно заданной собственной системе через
+``ProductState``. Текущая модель контакта ``MTV+k_rot`` остаётся runtime-
+baseline только до прохождения одношаговой A/B/C/D-валидации моделью
+``simcv.projected_kinematics``. Новые коэффициенты в baseline не подбираются.
 
-Отличия v2 от v1 (см. docs/tray_activation_algorithm.md за обоснованием
-каждого пункта):
-
-1. Состояние прогона — SE(2) ``(x,y,ψ)``, не только центр: контакт ковша с
-   эксцентричным плечом товара поворачивает его, не только сдвигает
-   (кинематическая, не физическая, коррекция — без массы/момента инерции).
-2. Контур товара — реальный измеренный полигон (``ProductState.contour``),
-   а не пара ``length×width``.
-3. Rollout завершается по геометрическому событию (весь контур на целевой
-   ленте, либо истёк мягкий предел шагов) — не по фиксированному горизонту
-   времени. Это убирает чувствительность к подбору отдельной константы
-   горизонта (в v1 — ``HORIZON_S``).
-4. Оптимизатор — Cross-Entropy Method по узлам траектории угла, не перебор
-   фиксированной сетки трёх параметров.
-5. ``plan()`` всегда возвращает исполнимую траекторию (среди кандидатов
-   каждой итерации CEM всегда есть «полный взмах» — гарантированный пол);
-   отдельного отдельного отката на недостижимость для этого пути больше нет
-   — вызывающая сторона просто исполняет лучшее найденное, а
-   ``PlanResult.feasible`` используется только для диагностики/лога.
+``PlanResult.feasible=False`` означает, что ни один кандидат не перенёс весь
+footprint в целевую область. Контроллер в этом случае удерживает фактический
+угол; полный взмах не является fallback геометрического MPC.
 """
 from __future__ import annotations
 
@@ -77,6 +63,13 @@ MAX_ROLLOUT_STEPS = 110
 # шагов rollout из t_max (см. TRAVEL_BUFFER_S в docstring plan()).
 TRAVEL_BUFFER_S = 0.6
 
+# Окно, в котором онлайн-контроллер начинает пересчитывать манёвр. Это не
+# геометрия конкретного мира, а политика горизонта MPC, поэтому она живёт
+# рядом с остальными параметрами rollout и используется всеми потребителями
+# через ``engage_lead_time``.
+ENGAGE_SWEEP_MULTIPLIER = 1.3
+ENGAGE_WINDOW_FRACTION = 0.9
+
 
 @dataclass(frozen=True)
 class SortingNode:
@@ -94,27 +87,18 @@ class SortingNode:
     belt_width_m: float
     safe_margin_m: float
     tray_pivot: tuple[float, float]
-    # Список выпуклых сегментов ковша при угле=0 (``geometry.
-    # convex_angular_segments_2d`` — веер узких секторов по полярному углу
-    # от ``tray_pivot``, а не одна выпуклая оболочка всей формы). Ковш —
-    # тонкий изогнутый серп: одна оболочка на всю форму раздувает площадь на
-    # порядок (замерено — ~10x на ``covsh_less_m.stl``), потому что обязана
-    # замостить вогнутый внутренний край прямой. Каждый элемент — (Ni,2).
+    # Точное выпуклое разбиение XY-силуэта физического STL ковша при угле 0.
+    # Части вместе покрывают исходный невыпуклый силуэт без веерных секторов
+    # и без раздутой выпуклой оболочки. Каждый элемент имеет форму (Ni, 2).
     tray_polygon_local: list[np.ndarray]
     angle_limits: tuple[float, float]           # (rest_angle, deploy_angle), рад
     target_velocity: tuple[float, float]        # м/с, вектор принимающей ветки
     source_velocity: tuple[float, float]        # м/с, вектор исходной ленты
     angular_rate_max: float = 4.0                # рад/с — maxVelocity мотора
     angular_acceleration: float = 10.0           # рад/с² — hingeAcceleration мотора (для честного t_max в plan())
-    # Гейн кинематической поправки поворота при контакте (см. §2.1 плана v2).
-    # Подобран офлайн-бенчмарком (scripts/benchmarks/tray_planner_products.py)
-    # на всех 11 каталожных товарах на обоих реальных лотках C/D: k_rot=1.0
-    # даёт 18/22 допустимых планов, k_rot=0.4 — 20/22 (единственный
-    # оставшийся отказ — `pouf`, 489×489 мм физически шире safe-зоны дорожки
-    # ~460 мм ни при каком повороте — это не отказ модели, а честная
-    # геометрическая невозможность). `cylinder` (435×43 мм, ~10:1, тот самый
-    # товар, для которого v1 без поворота не находил план ни на одном
-    # лотке) — допустим на обоих лотках при этом значении.
+    # Эмпирический коэффициент поворота сохранён только внутри legacy-
+    # baseline. Он не является параметром будущей Projected-модели и больше
+    # не должен тюниться по итогам длинных прогонов.
     k_rot: float = 0.4
     # ПРИМЕЧАНИЕ: прежнее поле ``response_gain`` (онлайн-множитель
     # эффективности контакта, оценивавшийся по позе товара через ``B_hat``)
@@ -164,10 +148,11 @@ class SortingNode:
 class ProductState:
     """Наблюдаемое состояние товара в плоскости конвейера.
 
-    ``contour`` — реальный измеренный контур (выпуклый полигон, центроид в
-    начале координат, ориентация «как заспавнен» — см.
-    docs/tray_activation_algorithm.md за обоснованием, почему это можно не
-    де-ротировать), а не пара ``length×width``.
+    ``contour`` — измеренный полигон в собственной системе товара
+    ``product_local`` с центром в начале координат. ``center`` и ``yaw``
+    задают его живую позу в системе конвейера. Контур нельзя повторно
+    поворачивать при получении сообщения: преобразование sensor → world →
+    product_local уже выполнено на границе протокола.
     """
 
     center: tuple[float, float]
@@ -189,12 +174,13 @@ class TrajectoryParams:
     """Монотонный взмах ковша — три числа вместо расписания узлов.
 
     .. math::
-        \\varphi(t) = \\mathrm{clip}\\big(
-            \\varphi_{rest} + \\omega\\cdot\\max(0, t - t_{start}),\\
-            \\varphi_{rest},\\ \\varphi_{end}\\big)
+        |\\dot\\varphi| \\le \\omega, \\qquad
+        |\\ddot\\varphi| \\le a_{max}.
 
     Физически лоток-отсекатель выполняет ОДИН ход: подождал — взмахнул —
-    остался. Он не ходит вперёд-назад в процессе манёвра. Прежняя
+    затормозил у ``phi_end`` — остался. Он не ходит вперёд-назад в процессе
+    штатного манёвра. Начальные ``phi0`` и ``omega0`` берутся из датчика,
+    поэтому прогноз не создаёт скорость скачком. Прежняя
     параметризация (6 свободных узлов угла с кусочно-линейной интерполяцией)
     разрешала немонотонные расписания, которых механизм не делает, и это
     было источником сразу нескольких дефектов: команда скакала от такта к
@@ -214,13 +200,14 @@ class TrajectoryParams:
     состоянии, не соответствующем реальности, а рассогласование потом
     пытался скрыть ограничитель скорости уставки — уже ПОСЛЕ решения задачи
     оптимизации. Угол ковша обязан входить в состояние MPC наравне с позой
-    товара: ``z = (x, y, psi, phi)``.
+    товара: ``z = (x, y, psi, phi, omega)``.
     """
 
     t_start: float      # с, задержка до начала хода
-    omega: float        # рад/с, скорость хода
+    omega: float        # рад/с, предел модуля скорости хода
     phi_end: float      # рад, конечный угол
     phi0: float         # рад, ФАКТИЧЕСКИЙ угол ковша в начале прогноза
+    omega0: float = 0.0 # рад/с, ФАКТИЧЕСКАЯ знаковая скорость в начале прогноза
 
 
 @dataclass(frozen=True)
@@ -228,7 +215,7 @@ class PlanResult:
     params: TrajectoryParams
     cost: float
     outside_distance_m: float   # максимальный выступ за safe-зону, м (см. max_outside_distance)
-    feasible: bool         # диагностика/лог, не ветвление — plan() всегда возвращает исполнимый params
+    feasible: bool         # True, только если состоялся полный перенос в target
     diagnostics: dict
 
 
@@ -279,13 +266,25 @@ def _sat_mtv(poly_a: np.ndarray, poly_b: np.ndarray):
     axes = np.concatenate([_edge_normals(poly_a), _edge_normals(poly_b)], axis=1)  # (B,A,2)
     proj_a = np.matmul(axes, poly_a.transpose(0, 2, 1))  # (B,A,Na)
     proj_b = np.matmul(axes, poly_b.transpose(0, 2, 1))  # (B,A,Nb)
-    overlap = (
-        np.minimum(proj_a.max(axis=2), proj_b.max(axis=2))
-        - np.maximum(proj_a.min(axis=2), proj_b.min(axis=2))
-    )  # (B,A)
-    separated = (overlap <= 0).any(axis=1)  # (B,)
-    best_idx = np.argmin(overlap, axis=1)  # (B,)
-    best_overlap = np.take_along_axis(overlap, best_idx[:, None], axis=1)[:, 0]
+    a_min, a_max = proj_a.min(axis=2), proj_a.max(axis=2)
+    b_min, b_max = proj_b.min(axis=2), proj_b.max(axis=2)
+    separated_axes = (a_max <= b_min) | (b_max <= a_min)
+    separated = separated_axes.any(axis=1)  # (B,)
+
+    # Для частичного перекрытия это совпадает с длиной пересечения интервалов.
+    # При вложении — нет: если A=[-1,1] находится внутри B=[-5,5], длина
+    # пересечения равна 2, но для разделения A надо сдвинуть на 6. Именно
+    # минимальный разделяющий сдвиг нужен MTV-коррекции контакта.
+    move_negative = a_max - b_min
+    move_positive = b_max - a_min
+    penetration = np.minimum(move_negative, move_positive)
+    # Оси, на которых полигоны разделены, не должны выигрывать argmin у
+    # пересекающихся осей конкретного кандидата.
+    penetration_for_min = np.where(separated_axes, np.inf, penetration)
+    best_idx = np.argmin(penetration_for_min, axis=1)  # (B,)
+    best_overlap = np.take_along_axis(
+        penetration, best_idx[:, None], axis=1,
+    )[:, 0]
     best_axis = np.take_along_axis(axes, best_idx[:, None, None], axis=1)[:, 0, :]
     proj_a_selected = np.take_along_axis(
         proj_a, best_idx[:, None, None], axis=1
@@ -304,7 +303,7 @@ def _sat_mtv_multi(poly_a: np.ndarray, tray_segments: list[np.ndarray], masks: l
     ``(B, Ni, 2)``); ``masks[i]`` — булев (B,) отбор тех же кандидатов
     (дистанционный фильтр по pivot из ``rollout()`` — необходимое условие,
     посчитанное ПОКАНДИДАТНО, а не по батчу целиком: при широком разбросе
-    кандидатов CEM агрегированный по батчу диапазон дистанций почти всегда
+    кандидатов сетки агрегированный по батчу диапазон дистанций почти всегда
     широк и почти ничего не отсеивает). Поворот считается только для
     отобранного подмножества (не для всего батча) — экономия пропорциональна
     тому, сколько кандидатов реально может задеть сегмент, см.
@@ -367,21 +366,158 @@ def _contact_correction(
     return new_center, new_yaw
 
 
+def _brake_actuator(
+    phi: np.ndarray, angular_velocity: np.ndarray,
+    acceleration: float, dt: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Затормозить привод к нулевой скорости за интервалы ``dt``.
+
+    Интегрирование аналитическое: если скорость успела обнулиться внутри
+    шага, оставшаяся часть шага не добавляет перемещения. Поэтому ожидание
+    ``t_start`` не обнуляет измеренную скорость мгновенно.
+    """
+    if acceleration <= 0.0:
+        return phi.copy(), np.where(dt > 0.0, 0.0, angular_velocity)
+    stop_time = np.abs(angular_velocity) / acceleration
+    moving_time = np.minimum(dt, stop_time)
+    direction = np.sign(angular_velocity)
+    phi_new = (
+        phi + angular_velocity * moving_time
+        - 0.5 * direction * acceleration * moving_time ** 2
+    )
+    velocity_new = angular_velocity - direction * acceleration * moving_time
+    velocity_new = np.where(dt >= stop_time, 0.0, velocity_new)
+    return phi_new, velocity_new
+
+
+def _advance_actuator(
+    phi: np.ndarray, angular_velocity: np.ndarray,
+    speed_limit: np.ndarray, phi_end: np.ndarray, direction: np.ndarray,
+    acceleration: float, dt: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Один шаг ограниченной по скорости и ускорению кинематики привода.
+
+    ``direction`` фиксирует направление монотонного манёвра. Скорость
+    торможения :math:`sqrt(2 a s)` гарантирует, что профиль начинает
+    замедляться до конечного угла, а не ударяется в него после движения с
+    постоянной скоростью. ``angular_velocity`` имеет физический знак.
+    """
+    hold = direction == 0.0
+    if hold.any():
+        held_phi, held_velocity = _brake_actuator(
+            phi, angular_velocity, acceleration, dt,
+        )
+    else:
+        held_phi, held_velocity = phi, angular_velocity
+
+    remaining = np.maximum(direction * (phi_end - phi), 0.0)
+    if acceleration <= 0.0:
+        target_velocity = direction * speed_limit
+        phi_new = phi + target_velocity * dt
+        velocity_new = np.where(dt > 0.0, target_velocity, angular_velocity)
+    else:
+        # Дискретная безопасная скорость учитывает перемещение ВНУТРИ
+        # текущего шага. Простая sqrt(2*a*remaining) начинает торможение на
+        # один dt поздно: после шага оставшейся дистанции уже не хватает.
+        progress_velocity = direction * angular_velocity
+        a_dt = acceleration * dt
+        discriminant = (
+            a_dt ** 2
+            - 4.0 * (a_dt * progress_velocity - 2.0 * acceleration * remaining)
+        )
+        stopping_speed = 0.5 * (
+            -a_dt + np.sqrt(np.maximum(discriminant, 0.0))
+        )
+        stopping_speed = np.maximum(stopping_speed, 0.0)
+        target_velocity = direction * np.minimum(speed_limit, stopping_speed)
+        max_delta = acceleration * dt
+        delta_velocity = np.clip(
+            target_velocity - angular_velocity, -max_delta, max_delta,
+        )
+        velocity_new = angular_velocity + delta_velocity
+        phi_new = phi + 0.5 * (angular_velocity + velocity_new) * dt
+
+    # Из-за конечного шага последние доли миллирадиана могут пересечь
+    # позиционную уставку. Мотор Webots также ограничивает движение заданной
+    # позицией; фиксируем достигнутую уставку и нулевую скорость.
+    crossed = (
+        (direction != 0.0)
+        & (direction * (phi_end - phi_new) <= 0.0)
+    )
+    phi_new = np.where(crossed, phi_end, phi_new)
+    velocity_new = np.where(crossed, 0.0, velocity_new)
+    phi_new = np.where(hold, held_phi, phi_new)
+    velocity_new = np.where(hold, held_velocity, velocity_new)
+    return phi_new, velocity_new
+
+
+def _actuator_trajectory(
+    times: np.ndarray, t_start: np.ndarray, speed_limit: np.ndarray,
+    phi_end: np.ndarray, phi0: float, omega0: float,
+    acceleration: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Состояния ``(phi, omega)`` монотонного привода в ``times``.
+
+    До ``t_start`` измеренная начальная скорость плавно гасится. После старта
+    привод разгоняется не быстрее ``acceleration``, соблюдает ``speed_limit``
+    и заранее тормозит к ``phi_end``. Направление выводится из
+    ``phi_end - phi0``, поэтому одинаково поддерживаются ``deploy > rest`` и
+    ``deploy < rest``.
+    """
+    times = np.atleast_1d(np.asarray(times, dtype=float))
+    if times.ndim != 1 or np.any(np.diff(times) < 0.0):
+        raise ValueError("times должны быть одномерными и неубывающими")
+    t_start = np.atleast_1d(np.asarray(t_start, dtype=float))
+    speed_limit = np.atleast_1d(np.asarray(speed_limit, dtype=float))
+    phi_end = np.atleast_1d(np.asarray(phi_end, dtype=float))
+    if not (t_start.shape == speed_limit.shape == phi_end.shape):
+        raise ValueError("t_start, speed_limit и phi_end должны иметь одинаковую форму")
+
+    batch = len(t_start)
+    phi = np.full(batch, float(phi0), dtype=float)
+    angular_velocity = np.full(batch, float(omega0), dtype=float)
+    direction = np.sign(phi_end - float(phi0))
+    speed_limit = np.maximum(np.abs(speed_limit), 0.0)
+    phi_history = np.empty((batch, len(times)), dtype=float)
+    velocity_history = np.empty_like(phi_history)
+
+    previous_time = 0.0
+    for column, requested_time in enumerate(times):
+        target_time = max(float(requested_time), 0.0)
+        remaining_interval = max(target_time - previous_time, 0.0)
+        interval_start = previous_time
+        # Ограничиваем внутренний шаг тем же максимумом, что и rollout:
+        # angle_at(t) не должен снова превращаться в один большой скачок.
+        while remaining_interval > 1e-12:
+            step = min(ROLLOUT_DT, remaining_interval)
+            wait_dt = np.clip(t_start - interval_start, 0.0, step)
+            if np.any(wait_dt > 0.0):
+                phi, angular_velocity = _brake_actuator(
+                    phi, angular_velocity, acceleration, wait_dt,
+                )
+            active_dt = step - wait_dt
+            if np.any(active_dt > 0.0):
+                phi, angular_velocity = _advance_actuator(
+                    phi, angular_velocity, speed_limit, phi_end, direction,
+                    acceleration, active_dt,
+                )
+            interval_start += step
+            remaining_interval -= step
+        phi_history[:, column] = phi
+        velocity_history[:, column] = angular_velocity
+        previous_time = target_time
+    return phi_history, velocity_history
+
+
 def _phi_from_sweep(
     times: np.ndarray, t_start: np.ndarray, omega: np.ndarray,
-    phi_end: np.ndarray, phi0: float,
+    phi_end: np.ndarray, phi0: float, omega0: float = 0.0,
+    acceleration: float = 0.0,
 ) -> np.ndarray:
-    """Угол монотонного взмаха в моменты ``times``.
-
-    times: (T,), остальное: (B,) -> (B,T). Прогноз стартует из ФАКТИЧЕСКОГО
-    угла ``phi0`` (см. ``TrajectoryParams``): ждём ``t_start``, затем идём со
-    скоростью ``omega`` до ``phi_end`` и держим. Монотонно по построению.
-    """
-    ramp = np.maximum(0.0, times[None, :] - t_start[:, None])
-    phi = phi0 + omega[:, None] * ramp
-    lo = np.minimum(phi0, phi_end)[:, None]
-    hi = np.maximum(phi0, phi_end)[:, None]
-    return np.clip(phi, lo, hi)
+    """Совместимая обёртка: вернуть только угол траектории привода."""
+    return _actuator_trajectory(
+        times, t_start, omega, phi_end, phi0, omega0, acceleration,
+    )[0]
 
 
 def motion_time(distance: float, max_velocity: float, acceleration: float) -> float:
@@ -405,6 +541,70 @@ def motion_time(distance: float, max_velocity: float, acceleration: float) -> fl
     if distance >= distance_to_reach_max:
         return distance / velocity + velocity / acceleration
     return 2.0 * (distance / acceleration) ** 0.5
+
+
+def clamp_actuator_angle(
+    node: SortingNode,
+    angle: float | None,
+) -> float:
+    """Проверить и ограничить измеренный угол физическим диапазоном шарнира."""
+    value = float(node.angle_limits[0] if angle is None else angle)
+    if not np.isfinite(value):
+        raise ValueError("current_angle должен быть конечным числом")
+    lo, hi = sorted(map(float, node.angle_limits))
+    return float(np.clip(value, lo, hi))
+
+
+def actuator_motion_time(
+    node: SortingNode,
+    *,
+    current_angle: float | None = None,
+    current_omega: float = 0.0,
+    target_angle: float | None = None,
+    speed_limit: float | None = None,
+) -> float:
+    """Консервативное время движения между состояниями шарнира.
+
+    Если измеренная скорость направлена против целевого хода, учитываются
+    время её гашения и дополнительный обратный путь. Эта функция является
+    единым источником горизонта для online- и плотного офлайн-поиска.
+    """
+    rest, deploy = map(float, node.angle_limits)
+    phi0 = clamp_actuator_angle(node, current_angle)
+    target = clamp_actuator_angle(
+        node, deploy if target_angle is None else target_angle,
+    )
+    omega0 = float(current_omega)
+    if not np.isfinite(omega0):
+        raise ValueError("current_omega должен быть конечным числом")
+    limit = float(node.angular_rate_max if speed_limit is None else speed_limit)
+    if not np.isfinite(limit) or limit <= 0.0:
+        raise ValueError("speed_limit должен быть положительным конечным числом")
+
+    direction = float(np.sign(target - phi0))
+    remaining = abs(target - phi0)
+    acceleration = float(node.angular_acceleration)
+    if direction == 0.0:
+        return abs(omega0) / acceleration if acceleration > 0.0 else 0.0
+    reverse_stop_time = 0.0
+    reverse_drift = 0.0
+    progress_omega0 = direction * omega0
+    if acceleration > 0.0 and progress_omega0 < 0.0:
+        reverse_stop_time = -progress_omega0 / acceleration
+        reverse_drift = progress_omega0 ** 2 / (2.0 * acceleration)
+    return reverse_stop_time + motion_time(
+        remaining + reverse_drift,
+        limit,
+        acceleration,
+    )
+
+
+def engage_lead_time(node: SortingNode) -> float:
+    """За сколько секунд до оси лотка начинать receding-horizon расчёт."""
+    sweep_time = actuator_motion_time(node)
+    return ENGAGE_WINDOW_FRACTION * (
+        ENGAGE_SWEEP_MULTIPLIER * sweep_time + TRAVEL_BUFFER_S
+    )
 
 
 def tray_polygon_at(node: SortingNode, angle: float) -> list[np.ndarray]:
@@ -433,7 +633,8 @@ def angle_at(node: SortingNode, params: TrajectoryParams, t: float) -> float:
     """
     phi = _phi_from_sweep(
         np.array([t]), np.array([params.t_start]), np.array([params.omega]),
-        np.array([params.phi_end]), params.phi0,
+        np.array([params.phi_end]), params.phi0, params.omega0,
+        node.angular_acceleration,
     )
     rest, deploy = node.angle_limits
     lo, hi = min(rest, deploy), max(rest, deploy)
@@ -448,6 +649,128 @@ def _point_in_axis_rect(points: np.ndarray, rect: np.ndarray) -> np.ndarray:
         (points[:, 0] >= x0) & (points[:, 0] <= x1)
         & (points[:, 1] >= y0) & (points[:, 1] <= y1)
     )
+
+
+def contour_quadrature(contour: np.ndarray, target_samples: int = 24) -> np.ndarray:
+    """Точки квадратуры равной площади внутри контура (локальная система).
+
+    Детерминированная сетка, а не случайные точки: стохастика в модели
+    динамики недопустима — она сделала бы прогноз невоспроизводимым между
+    тактами при неизменном состоянии.
+
+    Используется для площадного взвешивания скоростей полотен (см.
+    ``belt_twist_batch``). Возвращает не менее одной точки: для вырожденных
+    контуров это центр масс.
+    """
+    from matplotlib.path import Path as _Path
+
+    contour = np.asarray(contour, dtype=float)
+    lo, hi = contour.min(axis=0), contour.max(axis=0)
+    span = np.maximum(hi - lo, 1e-9)
+    # Шаг сетки подбирается так, чтобы внутрь попало ~target_samples точек.
+    step = float(np.sqrt(span[0] * span[1] / max(target_samples, 1)))
+    nx = max(int(np.ceil(span[0] / step)), 1)
+    ny = max(int(np.ceil(span[1] / step)), 1)
+    gx = lo[0] + (np.arange(nx) + 0.5) * span[0] / nx
+    gy = lo[1] + (np.arange(ny) + 0.5) * span[1] / ny
+    grid = np.stack(np.meshgrid(gx, gy, indexing="ij"), axis=-1).reshape(-1, 2)
+    inside = _Path(contour).contains_points(grid)
+    pts = grid[inside]
+    if len(pts) == 0:
+        return contour.mean(axis=0, keepdims=True)
+    return pts
+
+
+def belt_twist_batch(
+    center: np.ndarray, yaw: np.ndarray, samples_local: np.ndarray,
+    belt_rects: list[np.ndarray], belt_velocities: list[np.ndarray],
+) -> np.ndarray:
+    r"""Твист товара, наилучшим образом согласованный со скоростями полотен.
+
+    .. math::
+        \xi=\arg\min_\xi\sum_j\int_{P\cap B_j}\|A(p)\xi-v_j\|^2\,dA,\qquad
+        A(p)=\begin{bmatrix}1&0&-r_y\\0&1&r_x\end{bmatrix},\ r=p-c
+
+    Интеграл берётся квадратурой по точкам равной площади
+    (``contour_quadrature``), поэтому вклад каждого полотна пропорционален
+    РЕАЛЬНОЙ площади опоры на нём.
+
+    Это заменяет прежнее переключение скорости по попаданию ЦЕНТРОИДА в
+    прямоугольник принимающей дорожки. То переключение было разрывным:
+    смещение центроида на 4 мм мгновенно переводило весь товар со скорости
+    исходной ленты на скорость принимающей, хотя половина контура ещё висела
+    над стыком. В сочетании с выталкиванием при контакте это давало ложный
+    прогноз «товар уехал на дорожку» от одного касательного задевания ковшом
+    — ровно то, что наблюдалось в живом прогоне.
+
+    Точки, не лежащие ни на одном полотне (зазор в стыке), опоры не дают и в
+    сумму не входят. Если опоры нет вовсе, товар сохраняет нулевую скорость
+    — падение в стык моделью не описывается и решается геометрией стенда.
+
+    center: (B,2), yaw: (B,), samples_local: (S,2) -> твист (B,3).
+    """
+    batch = center.shape[0]
+    cos, sin = np.cos(yaw), np.sin(yaw)
+    rot = np.stack([
+        np.stack([cos, -sin], axis=-1),
+        np.stack([sin, cos], axis=-1),
+    ], axis=1)                                      # (B,2,2)
+    # Плечи r = p - c уже в мировой ориентации (поворот без переноса).
+    r = np.matmul(samples_local, rot.transpose(0, 2, 1))      # (B,S,2)
+    world = r + center[:, None, :]
+
+    rx, ry = r[..., 0], r[..., 1]                   # (B,S)
+    w_total = np.zeros((batch, samples_local.shape[0]))
+    vx = np.zeros_like(w_total)
+    vy = np.zeros_like(w_total)
+    # Точка опирается РОВНО на одно полотно. Если прямоугольники полотен
+    # перекрываются (в реальном стенде между ними зазор, но геометрия узла
+    # это не гарантирует), суммирование вкладов давало бы точке двойной вес
+    # и сумму двух скоростей — физически невозможное «полотно», едущее
+    # быстрее обоих. Первое совпадение выигрывает, поэтому вызывающая
+    # сторона передаёт полотна в порядке приоритета. Для развилки приоритет
+    # у ПРИНИМАЮЩЕЙ дорожки: у стыка она конструктивно сверху и подхватывает
+    # товар. На реальной геометрии стенда перекрытия нет (зазор 52 мм), так
+    # что порядок там ни на что не влияет.
+    claimed = np.zeros_like(w_total, dtype=bool)
+    for rect, vel in zip(belt_rects, belt_velocities):
+        x0, x1 = rect[:, 0].min(), rect[:, 0].max()
+        y0, y1 = rect[:, 1].min(), rect[:, 1].max()
+        on = (
+            (world[..., 0] >= x0) & (world[..., 0] <= x1)
+            & (world[..., 1] >= y0) & (world[..., 1] <= y1)
+        ) & ~claimed
+        claimed |= on
+        w_total += on
+        vx += on * vel[0]
+        vy += on * vel[1]
+
+    # Сборка H и b (см. формулу выше). Все суммы — по точкам квадратуры.
+    W = w_total.sum(axis=1)
+    s_rx = (w_total * rx).sum(axis=1)
+    s_ry = (w_total * ry).sum(axis=1)
+    s_r2 = (w_total * (rx * rx + ry * ry)).sum(axis=1)
+    H = np.zeros((batch, 3, 3))
+    H[:, 0, 0] = H[:, 1, 1] = W
+    H[:, 0, 2] = H[:, 2, 0] = -s_ry
+    H[:, 1, 2] = H[:, 2, 1] = s_rx
+    H[:, 2, 2] = s_r2
+    rhs = np.stack([
+        vx.sum(axis=1),
+        vy.sum(axis=1),
+        (-ry * vx + rx * vy).sum(axis=1),
+    ], axis=1)
+
+    # Точечная/линейная опора вырождает H (нет момента) — регуляризуем,
+    # иначе solve падает. Величина берётся от масштаба самой матрицы, а не
+    # константой, чтобы не зависеть от единиц и размера товара.
+    scale = np.maximum(np.abs(H).max(axis=(1, 2)), 1e-12)
+    H = H + np.eye(3)[None] * (1e-9 * scale)[:, None, None]
+    # rhs подаётся как (B,3,1): батчевый solve трактует (B,3) как ОДНУ
+    # систему с тремя правыми частями, а не как B систем.
+    twist = np.linalg.solve(H, rhs[:, :, None])[:, :, 0]
+    # Без опоры вовсе — нулевая скорость, а не деление на почти-ноль.
+    return np.where((W > 0)[:, None], twist, 0.0)
 
 
 def max_outside_distance(poly: np.ndarray, region: np.ndarray) -> np.ndarray:
@@ -474,11 +797,52 @@ def max_outside_distance(poly: np.ndarray, region: np.ndarray) -> np.ndarray:
     выпуклый полигон заменой на half-space форму :math:`\{p: Ap \le b\}`:
     :math:`D_{out} = \max_{i,j}(A_j p_i - b_j)_+`.
     """
-    xs, ys = poly[..., 0], poly[..., 1]
+    return np.clip(-axis_rect_clearance(poly, region), 0.0, None)
+
+
+def axis_rect_clearance(poly: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """Знаковый минимальный запас полигона до границ прямоугольника.
+
+    Положительное значение означает, что весь полигон внутри и показывает
+    расстояние до ближайшей из четырёх границ. Отрицательное по модулю равно
+    максимальному выступу. Возвращается один запас на каждый полигон батча.
+    """
+    polygons = np.asarray(poly, dtype=float)
+    if polygons.ndim == 2:
+        polygons = polygons[None, ...]
+    if polygons.ndim != 3 or polygons.shape[-1] != 2:
+        raise ValueError("poly должен иметь форму (B,N,2) или (N,2)")
+    xs, ys = polygons[..., 0], polygons[..., 1]
     x0, x1 = region[:, 0].min(), region[:, 0].max()
     y0, y1 = region[:, 1].min(), region[:, 1].max()
-    violation = np.maximum.reduce([x0 - xs, xs - x1, y0 - ys, ys - y1])
-    return np.clip(violation, 0.0, None).max(axis=1)
+    margins = np.stack((xs - x0, x1 - xs, ys - y0, y1 - ys), axis=-1)
+    return margins.min(axis=(1, 2))
+
+
+def _minimum_caliper_width(contour: np.ndarray) -> float:
+    """Минимальная толщина выпуклой оболочки двумерного контура.
+
+    Для выпуклого полигона минимум достигается на нормали одного из рёбер.
+    Эта величина, в отличие от диагонали bounding circle, действительно
+    ограничивает шаг CCD для длинных тонких товаров.
+    """
+    points = np.asarray(contour, dtype=float).reshape(-1, 2)
+    if len(points) < 3 or not np.isfinite(points).all():
+        return 0.0
+    try:
+        hull = convex_hull_2d(points, max_vertices=None)
+    except Exception:
+        return 0.0
+    edges = np.roll(hull, -1, axis=0) - hull
+    lengths = np.linalg.norm(edges, axis=1)
+    valid = lengths > 1e-12
+    if not valid.any():
+        return 0.0
+    normals = np.stack([-edges[valid, 1], edges[valid, 0]], axis=1)
+    normals /= lengths[valid, None]
+    projections = hull @ normals.T
+    widths = np.ptp(projections, axis=0)
+    return float(widths.min(initial=np.inf))
 
 
 # --- Прогон -----------------------------------------------------------------
@@ -487,23 +851,24 @@ def max_outside_distance(poly: np.ndarray, region: np.ndarray) -> np.ndarray:
 def rollout(
     node: SortingNode, product: ProductState,
     t_start: np.ndarray, omega: np.ndarray, phi_end: np.ndarray,
-    phi0: float | None = None,
+    phi0: float | None = None, omega0: float = 0.0,
     max_steps: int = MAX_ROLLOUT_STEPS, dt: float = ROLLOUT_DT, return_path: bool = False,
 ):
     """Векторизованный по батчу кандидатов SE(2)-прогон.
 
-    ``t_start``/``omega``/``phi_end``: (B,) — параметры монотонного взмаха
-    (см. ``TrajectoryParams``). Завершается для каждого кандидата
-    ИНДИВИДУАЛЬНО по геометрическому событию «весь контур товара внутри
-    целевой дорожки», а не по общему фиксированному горизонту (см.
-    докстринг модуля, п.3) — состояние кандидата, уже достигшего цели,
-    дальше не переоценивается (запоминается момент достижения), но
-    продолжает физически сноситься лентой (для диагностики/визуализации
-    пути это реалистичнее, чем «замереть»).
+    ``t_start``/``omega``/``phi_end``: (B,) — параметры монотонного взмаха,
+    ``phi0``/``omega0`` — измеренное начальное состояние привода (см.
+    ``TrajectoryParams``). Завершается для каждого кандидата
+    ИНДИВИДУАЛЬНО по геометрическому событию «весь контур товара побывал
+    внутри безопасной области целевой дорожки», а не по первому касанию или
+    первому входу в полную дорожку. Для каждого кандидата запоминается поза
+    с максимальным знаковым запасом до safe-зоны на всём горизонте. Это
+    важно при ненулевом ``safe_margin``: после входа в полную дорожку её
+    полотно ещё должно донести товар на несколько сантиметров внутрь.
 
     Возвращает (center (B,2), yaw (B,), on_target (B,) bool, stuck_junction
-    (B,) bool, elapsed_steps (B,) int) — и путь (n_steps,B,2), если
-    ``return_path=True``.
+    (B,) bool, elapsed_steps (B,) int) — и путь ``(x,y,yaw)`` формы
+    ``(n_steps,B,3)``, если ``return_path=True``.
     """
     t_start = np.atleast_1d(np.asarray(t_start, dtype=float))
     omega = np.atleast_1d(np.asarray(omega, dtype=float))
@@ -512,7 +877,10 @@ def rollout(
     if phi0 is None:
         phi0 = node.angle_limits[0]
     times = np.arange(max_steps) * dt
-    phi_t = _phi_from_sweep(times, t_start, omega, phi_end, float(phi0))  # (B,T)
+    phi_t, _omega_t = _actuator_trajectory(
+        times, t_start, omega, phi_end, float(phi0), float(omega0),
+        node.angular_acceleration,
+    )  # (B,T)
 
     center = np.tile(np.asarray(product.center, dtype=float), (batch, 1))
     yaw = np.full(batch, float(product.yaw))
@@ -530,24 +898,36 @@ def rollout(
     # пересекаются, этот сегмент физически не может коснуться этого
     # кандидата на этом шаге, независимо от текущего угла ковша. Фильтр
     # считается ПОКАНДИДАТНО (не агрегированно по всему батчу — при широком
-    # разбросе кандидатов CEM агрегированный по батчу диапазон дистанций
+    # разбросе кандидатов сетки агрегированный по батчу диапазон дистанций
     # почти всегда широк и почти ничего не отсеивает), см.
     # ``_sat_mtv_multi``. Без него цена шага росла бы линейно с числом
     # сегментов (~10x) — измерено, критично для бюджета такта.
     seg_r_lo = np.array([float(np.linalg.norm(seg, axis=1).min()) for seg in tray_segments_local])
     seg_r_hi = np.array([float(np.linalg.norm(seg, axis=1).max()) for seg in tray_segments_local])
     contour_half_extent = float(np.linalg.norm(contour, axis=1).max())
+    # Квадратура контура и прямоугольники полотен считаются один раз на
+    # прогон, а не на каждом шаге: геометрия товара и лент не меняется.
+    samples_local = contour_quadrature(contour)
+    belt_rects = [target_full, node.source_polygon]
+    belt_velocities = [target_v, source_v]
 
+    # Для качества нужен не первый момент входа в ПОЛНУЮ дорожку, а поза с
+    # максимальным внутренним запасом на всём дальнейшем проходе через её
+    # SAFE-зону. Раньше состояние фиксировалось сразу при входе в
+    # target_full, а затем — при первом касании safe. Такое решение могло
+    # иметь формальный нулевой выступ, но лишь несколько миллиметров запаса.
     final_center = center.copy()
     final_yaw = yaw.copy()
+    initial_rect = _product_polygon(center, yaw, contour)
+    best_safe_clearance = axis_rect_clearance(initial_rect, node.safe_polygon)
     on_target = np.zeros(batch, dtype=bool)
-    elapsed_steps = np.full(batch, max_steps, dtype=int)
+    elapsed_steps = np.zeros(batch, dtype=int)
     engaged = np.zeros(batch, dtype=bool)
 
     # NaN, а не np.empty: цикл может прерваться раньше max_steps (все
     # кандидаты уже на цели), и неинициализированный хвост попадал бы в
     # диагностическую отрисовку как случайные координаты.
-    path = np.full((max_steps, batch, 2), np.nan) if return_path else None
+    path = np.full((max_steps, batch, 3), np.nan) if return_path else None
 
     for i in range(max_steps):
         product_r = np.linalg.norm(center - pivot, axis=1)  # (B,)
@@ -571,36 +951,34 @@ def rollout(
                 center, yaw = _contact_correction(
                     center, yaw, rect, overlap, axis, proj_a_sel, pivot, colliding, k_rot,
                 )
-        # Товар несёт та лента, на которой он ФИЗИЧЕСКИ находится, а не та,
-        # которую он «уже задел». Прежняя редакция брала target_v по липкому
-        # флагу engaged (первое касание за весь прогон) — модель считала, что
-        # достаточно чиркнуть по товару, и он сам поедет по принимающей
-        # дорожке со скоростью 1 м/с. Из-за этого КАЖДЫЙ план выглядел
-        # допустимым (вынос 10–18 мм) при углах ковша всего 28–56°, а живой
-        # прогон показывал, что коробка вообще не сворачивает: её реальный y
-        # уходил −5.030 → −5.112, то есть ПРОЧЬ от дорожки. Переход между
-        # лентами обязан быть геометрическим (см. docs/tray_activation_algorithm.md).
-        centroid_on_target = _point_in_axis_rect(center, target_full)
-        velocity = np.where(centroid_on_target[:, None], target_v, source_v)
-        center = center + velocity * dt
+        # Твист товара определяется ПЛОЩАДЬЮ его опоры на каждом полотне,
+        # а не попаданием одной точки (центроида) в прямоугольник дорожки.
+        # Прежнее переключение по центроиду было разрывным: 4 мм смещения
+        # мгновенно переводили весь товар на скорость принимающей ленты,
+        # хотя половина контура ещё висела над стыком. Вместе с
+        # выталкиванием при контакте это давало ложный прогноз «уехал на
+        # дорожку» от одного касательного задевания ковшом (наблюдалось в
+        # живом прогоне). Здесь же вклад ленты пропорционален реальной
+        # опоре, а несимметричная опора на стыке сама даёт разворот.
+        twist = belt_twist_batch(
+            center, yaw, samples_local, belt_rects, belt_velocities,
+        )
+        center = center + twist[:, :2] * dt
+        yaw = yaw + twist[:, 2] * dt
         if return_path:
-            path[i] = center
+            path[i, :, :2] = center
+            path[i, :, 2] = yaw
 
         rect_now = _product_polygon(center, yaw, contour)
-        reached = max_outside_distance(rect_now, target_full) <= 1e-6
-        newly_done = reached & ~on_target
-        final_center = np.where(newly_done[:, None], center, final_center)
-        final_yaw = np.where(newly_done, yaw, final_yaw)
-        elapsed_steps = np.where(newly_done, i, elapsed_steps)
-        on_target = on_target | reached
-        # Кандидаты, уже достигшие цели, больше не влияют на остановку
-        # прогона — но остальные ещё могут дойти позже, продолжаем цикл.
-        if on_target.all():
-            break
+        reached_full = max_outside_distance(rect_now, target_full) <= 1e-6
+        on_target = on_target | reached_full
 
-    # Для тех, кто цели не достиг за max_steps — состояние на конец прогона.
-    final_center = np.where(on_target[:, None], final_center, center)
-    final_yaw = np.where(on_target, final_yaw, yaw)
+        safe_clearance = axis_rect_clearance(rect_now, node.safe_polygon)
+        improved = safe_clearance > best_safe_clearance
+        final_center = np.where(improved[:, None], center, final_center)
+        final_yaw = np.where(improved, yaw, final_yaw)
+        elapsed_steps = np.where(improved, i + 1, elapsed_steps)
+        best_safe_clearance = np.maximum(best_safe_clearance, safe_clearance)
 
     source_poly = node.source_polygon
     final_rect = _product_polygon(final_center, final_yaw, contour)
@@ -647,6 +1025,7 @@ def plan(
     omega_max: float | None = None,
     approach_time_s: float | None = None,
     current_angle: float | None = None,
+    current_omega: float | None = None,
 ) -> PlanResult:
     """Найти лучший монотонный взмах ковша полным перебором сетки.
 
@@ -670,18 +1049,18 @@ def plan(
     датчику шарнира, см. адаптацию по энкодеру), ``t_start`` — до времени
     подхода товара ``approach_time_s``, ``phi_end`` — внутри
     ``node.angle_limits``.
+
+    ``current_angle`` и знаковая ``current_omega`` задают полное начальное
+    состояние привода. Rollout применяет тот же предел ускорения, который
+    задан в ``SortingNode.angular_acceleration``.
     """
-    rest, deploy = node.angle_limits
+    _rest, deploy = node.angle_limits
     # Прогноз стартует из ФАКТИЧЕСКОГО угла ковша, а не из угла покоя:
     # угол шарнира — часть состояния MPC (см. ``TrajectoryParams.phi0``).
-    phi0 = float(rest if current_angle is None else current_angle)
-    lo_lim, hi_lim = min(rest, deploy), max(rest, deploy)
-    phi0 = float(np.clip(phi0, lo_lim, hi_lim))
-    span = abs(deploy - rest)
-    sign = 1.0 if deploy >= rest else -1.0
-    # Остаточный ход от текущего положения — именно его и осталось пройти.
-    remaining = abs(deploy - phi0)
-
+    phi0 = clamp_actuator_angle(node, current_angle)
+    omega0 = float(0.0 if current_omega is None else current_omega)
+    if not np.isfinite(omega0):
+        raise ValueError("current_omega должен быть конечным числом")
     if omega_max is None:
         omega_max = node.angular_rate_max
     omega_max = max(float(omega_max), 1e-3)
@@ -696,7 +1075,7 @@ def plan(
         default=0.0,
     )
     v_rel = reach * omega_max + float(np.linalg.norm(node.source_velocity))
-    d_geom = float(np.linalg.norm(product.contour, axis=1).min()) * 2.0
+    d_geom = _minimum_caliper_width(product.contour)
     dt_geom = CCD_SAFETY_FRACTION * max(d_geom, 1e-4) / max(v_rel, 1e-6)
     dt_required = dt_geom
     if dt is None:
@@ -708,8 +1087,15 @@ def plan(
 
     # Полный ход + запас на проезд товара до safe-зоны — столько модель
     # обязана уметь просимулировать, иначе поздно контактирующие кандидаты
-    # обрубятся на середине взмаха.
-    sweep_time = motion_time(remaining, omega_max, node.angular_acceleration)
+    # обрубятся на середине взмаха. Обратная начальная скорость учитывается
+    # общей моделью времени привода.
+    sweep_time = actuator_motion_time(
+        node,
+        current_angle=phi0,
+        current_omega=omega0,
+        target_angle=deploy,
+        speed_limit=omega_max,
+    )
     if approach_time_s is None:
         approach_time_s = sweep_time
     if max_steps is None:
@@ -731,7 +1117,7 @@ def plan(
     phi_end = E.ravel()
 
     center, yaw, on_target, stuck, elapsed = rollout(
-        node, product, t_start, omega, phi_end, phi0=phi0,
+        node, product, t_start, omega, phi_end, phi0=phi0, omega0=omega0,
         max_steps=max_steps, dt=dt,
     )
     j, out_area = cost(
@@ -758,7 +1144,7 @@ def plan(
     def _params(i: int) -> TrajectoryParams:
         return TrajectoryParams(
             t_start=float(t_start[i]), omega=float(omega[i]),
-            phi_end=float(phi_end[i]), phi0=phi0,
+            phi_end=float(phi_end[i]), phi0=phi0, omega0=omega0,
         )
 
     # Допустимость доминирует над стоимостью.
