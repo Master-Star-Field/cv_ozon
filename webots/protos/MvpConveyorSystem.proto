@@ -29,7 +29,7 @@ PROTO MvpConveyorSystem [
         translation IS mainTranslation
         rotation IS mainRotation
         children [
-          MvpTrack {
+          DEF CONV_MAIN MvpTrack {
             translation 0 0 0.45
             # Локальная +X дорожки направлена по мировой -X.
             rotation 0 0 1 1.5707963268
@@ -63,7 +63,7 @@ PROTO MvpConveyorSystem [
         translation IS startTranslation
         rotation IS startRotation
         children [
-          MvpTrack {
+          DEF CONV_START MvpTrack {
             # Подъём только полотна на 5 мм выравнивает верх с main,
             # не перемещая корпус и не создавая пересечения рам.
             translation -0.28 -0.93 0.685
@@ -99,7 +99,7 @@ PROTO MvpConveyorSystem [
         translation IS bTranslation
         rotation IS bRotation
         children [
-          MvpTrack {
+          DEF CONV_B MvpTrack {
             translation 0 0 0.45
             # Локальная +X ветви B направлена по мировой +Y.
             rotation 0 0 1 1.5707963268
@@ -133,7 +133,7 @@ PROTO MvpConveyorSystem [
         translation IS cTranslation
         rotation IS cRotation
         children [
-          MvpTrack {
+          DEF CONV_C MvpTrack {
             translation -0.28 -0.93 0.68
             # Ветвь C уводит товар по мировой +Y.
             rotation 0 0 1 1.5707963268
@@ -167,7 +167,7 @@ PROTO MvpConveyorSystem [
         translation IS dTranslation
         rotation IS dRotation
         children [
-          MvpTrack {
+          DEF CONV_D MvpTrack {
             translation -0.28 -0.93 0.68
             # Ветвь D уводит товар по мировой +Y.
             rotation 0 0 1 1.5707963268

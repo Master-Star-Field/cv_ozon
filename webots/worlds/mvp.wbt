@@ -391,7 +391,7 @@ DEF CONVEYOR_SYSTEM Robot {
     "--reverse-motor"
     "belt_b_motor"
   ]
-  customData "{\"transport_direction\":-1,\"speed_m_s\":1,\"belt_width_m\":0.52}"
+  customData "{\"geometry_version\":1,\"speed_m_s\":1.0,\"belt_width_m\":0.52,\"transport_direction\":-1,\"belts\":[{\"id\":\"main\",\"def\":\"CONV_MAIN\",\"footprint_local\":[[-2.3125,-0.26],[2.3125,-0.26],[2.3125,0.26],[-2.3125,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-2.3125,0.0],[2.3125,0.0]]},{\"id\":\"start\",\"def\":\"CONV_START\",\"footprint_local\":[[-0.612,-0.26],[0.612,-0.26],[0.612,0.26],[-0.612,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.612,0.0],[0.612,0.0]]},{\"id\":\"B\",\"def\":\"CONV_B\",\"footprint_local\":[[-1.092,-0.26],[1.092,-0.26],[1.092,0.26],[-1.092,0.26]],\"velocity_local_m_s\":[-1.0,0.0],\"centerline_local\":[[-1.092,0.0],[1.092,0.0]]},{\"id\":\"C\",\"def\":\"CONV_C\",\"footprint_local\":[[-0.612,-0.26],[0.612,-0.26],[0.612,0.26],[-0.612,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.612,0.0],[0.612,0.0]]},{\"id\":\"D\",\"def\":\"CONV_D\",\"footprint_local\":[[-0.612,-0.26],[0.612,-0.26],[0.612,0.26],[-0.612,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.612,0.0],[0.612,0.0]]}]}"
   supervisor TRUE
   synchronization TRUE
   locked TRUE
