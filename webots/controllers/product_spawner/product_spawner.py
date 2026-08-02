@@ -167,6 +167,15 @@ class ProductSpawner:
         self.spawn_count = (
             max(0, int(count)) if count is not None else self.args.count
         )
+        # Интервал подачи можно задать снаружи, не правя .wbt — тем же
+        # способом, что последовательность и количество (см. scripts/webots/
+        # run.py --interval). Плотность потока это параметр опыта, а не
+        # свойство стенда.
+        interval = os.environ.get("SIMCV_WEBOTS_SPAWN_INTERVAL")
+        self.spawn_interval = (
+            max(0.0, float(interval)) if interval is not None
+            else float(self.args.interval)
+        )
 
         self.robot = Supervisor()
         self.time_step = int(self.robot.getBasicTimeStep())
@@ -275,7 +284,7 @@ class ProductSpawner:
             if self.stl_sequence is not None else f"sequence={self.sequence}"
         )
         print(
-            f"[product_spawner] {source_desc} interval={self.args.interval} "
+            f"[product_spawner] {source_desc} interval={self.spawn_interval} "
             f"count={self.spawn_count}"
         )
         while self.robot.step(self.time_step) != -1:
@@ -286,7 +295,7 @@ class ProductSpawner:
             now = self.robot.getTime()
             if now >= self.next_spawn_t:
                 self._spawn_next()
-                self.next_spawn_t = now + self.args.interval
+                self.next_spawn_t = now + self.spawn_interval
 
 
 if __name__ == "__main__":

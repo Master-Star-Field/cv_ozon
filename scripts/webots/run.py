@@ -49,6 +49,13 @@ def main(argv=None) -> int:
         help="число товаров при запуске --mvp с --product (по умолчанию 1)",
     )
     parser.add_argument(
+        "--interval", type=float, default=None,
+        help=(
+            "интервал подачи товаров, с (перекрывает значение из .wbt). "
+            "При скорости ленты 1 м/с это же и шаг между товарами в метрах."
+        ),
+    )
+    parser.add_argument(
         "--mvp", action="store_true",
         help="открыть полный физический мир mvp.wbt",
     )
@@ -114,6 +121,8 @@ def main(argv=None) -> int:
         environment["SIMCV_SYSID_OUT"] = str(sysid_path.resolve())
     if args.speed_diagnostics:
         environment["SIMCV_WEBOTS_SPEED_DIAGNOSTICS"] = "1"
+    if args.interval is not None:
+        environment["SIMCV_WEBOTS_SPAWN_INTERVAL"] = str(args.interval)
     if args.mvp and args.product:
         environment["SIMCV_WEBOTS_SPAWN_SEQUENCE"] = args.product
         environment["SIMCV_WEBOTS_SPAWN_COUNT"] = str(

@@ -56,6 +56,25 @@ PROTO MvpConveyorSystem [
       # то есть ступенька 5 мм в обе стороны вместо дыры. Для ветви B, чей верх
       # тоже 0.701, плита ставится вровень.
       # Координаты — габариты самих полотен, снятые загрузчиком, а не подбор.
+      # Стык входной ленты с главной: дыра 25 мм по X (main до +2.364,
+      # start с +2.389). Узкая, но тарелка толщиной 26.5 мм проваливается
+      # туда краем и застревает. Верх 0.696 — между главной (0.701) и
+      # входной (0.696), то есть вровень со входной.
+      Solid {
+        translation 2.3765 -5.020 0.686
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor 0.35 0.37 0.40
+              roughness 0.6
+              metalness 0.3
+            }
+            geometry Box { size 0.025 0.520 0.020 }
+          }
+        ]
+        name "переходная плита start-main"
+        boundingObject Box { size 0.025 0.520 0.020 }
+      }
       DEF JUNCTION_PLATE_C Solid {
         translation 0.710 -4.734 0.686
         children [ USE JUNCTION_PLATE_SHAPE ]
