@@ -50,8 +50,8 @@ WorldInfo {
   ]
 }
 Viewpoint {
-  orientation 0.008007231551939852 0.5713853298820097 -0.8206428510859645 0.8424034555389104
-  position -3.5437178116909753 -4.012750031056447 2.016900774685817
+  orientation 0.4175171918469793 0.27291788386572613 -0.8667151915009145 2.446476927921079
+  position 4.322952652934413 -2.0460111019587854 7.637245885519651
 }
 TexturedBackground {
   texture "empty_office"
@@ -78,10 +78,14 @@ Floor {
   }
 }
 Door {
+  hidden translation_5 0.0010022020877561155 6.907545526124714e-07 0
+  hidden rotation_5 0 0 -1 4.635961755656884e-06
+  hidden linearVelocity_5 -1.4959641176902072e-11 2.5905479703085515e-11 -2.82588375104039e-05
+  hidden angularVelocity_5 1.0581982520236749e-05 -5.70249546515107e-07 -3.2482356039722806e-11
   translation 10.04 -4 3.27
   rotation 0 0 1 3.141592
   name "door(1)"
-  position -0.00044865954324998115
+  position -0.00045329551410251576
   doorAppearance GlossyPaint {
     baseColor 0.16 0.16 0.16
   }
@@ -104,8 +108,12 @@ OilBarrel {
   rotation 0 0 1 -0.340335
 }
 Door {
+  hidden translation_5 0.0010022020877560878 6.907545526124714e-07 0
+  hidden rotation_5 0 0 -1 4.635961755656884e-06
+  hidden linearVelocity_5 1.495435631399116e-11 -2.6039163118096892e-11 -2.8258837638149675e-05
+  hidden angularVelocity_5 -1.058198289095338e-05 5.702426301409033e-07 -3.247150655648812e-11
   translation -10.05 0 0.02
-  position -0.000448659543250464
+  position -0.0004532955141029252
   doorAppearance GlossyPaint {
     baseColor 0.16 0.16 0.16
   }
@@ -151,10 +159,18 @@ WoodenPalletStack {
   palletNumber 20
 }
 LeverValve {
+  hidden translation_1 0 9.641074072419537e-10 -2.7755575615628914e-17
+  hidden rotation_1 -1 0 0 5.16191365590357e-08
+  hidden linearVelocity_1 6.249923211297233e-08 -1.969533056774551e-09 -1.0222661417972476e-07
+  hidden angularVelocity_1 1.4134481688100869e-08 4.484450522456985e-07 -2.0037850010366143e-12
   translation -7.5791585 3 0.692
   rotation 0 0 1 -1.5708
 }
 LargeValve {
+  hidden translation_1 0 -2.051136149816557e-12 0
+  hidden rotation_1 1 0 0 0
+  hidden linearVelocity_1 -1.753718229091692e-12 1.0799469699819881e-12 -2.2565710033912037e-07
+  hidden angularVelocity_1 -6.256168453744184e-10 -1.1073112224157624e-09 5.825317793703207e-14
   translation -5.7149744 2.9726835 0.706
   rotation 0 0 1 -1.5708
 }
@@ -198,6 +214,10 @@ PipeSection {
   height 0.8
 }
 SmallValve {
+  hidden translation_1 0.006000000000000001 8.627792877282668e-12 -0.0204
+  hidden rotation_1 1 0 0 3.141629400845878
+  hidden linearVelocity_1 -4.336867192974022e-15 1.771746745665505e-19 -4.480955018039236e-08
+  hidden angularVelocity_1 2.4659726501387553e-09 -1.171151548068086e-12 -7.85700145978539e-14
   translation -4.8638332 3 0.707
   rotation 0 0 1 -1.5708
 }
@@ -226,6 +246,14 @@ Cabinet {
   ]
 }
 Cabinet {
+  hidden translation_7 -2.4609813704734187e-07 -6.09512440519211e-14 0
+  hidden rotation_7 0 0 1 4.951133646320162e-07
+  hidden linearVelocity_7 -4.0754072736545066e-13 7.562818852703177e-14 -3.3187740664968823e-06
+  hidden angularVelocity_7 -1.724547670628778e-08 1.4164303755433156e-06 1.420780853696848e-13
+  hidden translation_11 -2.4609813696489904e-07 6.09512440519211e-14 0
+  hidden rotation_11 0 0 -1 4.951133646320162e-07
+  hidden linearVelocity_11 3.972644815396314e-13 1.0147954653167589e-13 -3.3187740664988487e-06
+  hidden angularVelocity_11 -1.7245476721285827e-08 -1.4164303755469047e-06 -3.09586482790061e-14
   translation 1.49 3.84 0
   rotation 0 0 1 -1.5707963267948966
   columnsWidths [
@@ -380,6 +408,16 @@ StraightStairs {
 DEF CONVEYOR_SYSTEM Robot {
   children [
     MvpConveyorSystem {
+      hidden linearVelocity_0 0 0 -1.404911762014282e-06
+      hidden angularVelocity_0 2.2463428545471847e-45 2.203182955180012e-39 4.272732907104724e-21
+      hidden linearVelocity_1 0 0 -1.404911762014282e-06
+      hidden angularVelocity_1 -1.8336527870318824e-43 4.991991217662653e-38 -4.0837257723228915e-20
+      hidden linearVelocity_2 0 0 -1.404911762014282e-06
+      hidden angularVelocity_2 2.575846565778744e-22 -8.526138652946928e-23 -1.1968845546519025e-15
+      hidden linearVelocity_3 0 0 -1.404911762014282e-06
+      hidden angularVelocity_3 7.731446419292859e-33 -4.1031959530473536e-38 2.615158724467309e-15
+      hidden linearVelocity_4 0 0 -1.404911762014282e-06
+      hidden angularVelocity_4 7.731446419292859e-33 -4.1031959530473536e-38 2.615158724467309e-15
     }
   ]
   name "конвейерная система MVP"
@@ -397,8 +435,8 @@ DEF CONVEYOR_SYSTEM Robot {
   supervisor TRUE
 }
 MvpSortingTray {
-  translation 0.516 -4.73 0.504
-  rotation 0 0 1 0.781593
+  translation 0.176862 -4.65786 0.504
+  rotation 0 0 1 -1.5746053071795858
   name "лоток C"
   controllerArgs [
     "--classes"
@@ -409,10 +447,11 @@ MvpSortingTray {
     "--simple-schedule"
   ]
   baseColor 1 0.0946212 0.184497
+  meshRotation -8.837282215954899e-08 0.9999999999999961 5.4112746894654975e-24 3.141592653589793
 }
 MvpSortingTray {
-  translation -0.886798 -4.73475 0.504
-  rotation 0 0 1 0.785399
+  translation -1.22618 -4.66405 0.504
+  rotation 0 0 1 -1.5707953071795862
   name "лоток D"
   controllerArgs [
     "--classes"
@@ -423,10 +462,11 @@ MvpSortingTray {
     "--simple-schedule"
   ]
   baseColor 0.52369 0.930465 0.275029
+  meshRotation -8.837282215932001e-08 0.9999999999999961 5.411274689451477e-24 3.141592653589793
 }
 MvpSortingTray {
-  translation -1.74665 -5.44062 0.4981
-  rotation -9.58979e-09 2.31512e-08 -1 -0.7854153071795862
+  translation -2.06665 -5.36062 0.4981
+  rotation 1.24505e-13 -1.35619e-08 1 1.57081
   name "лоток B"
   controllerArgs [
     "--classes"
@@ -450,10 +490,16 @@ MvpSortingTray {
     "../assets/conveyors/mvp/covsh_700m_m.stl"
   ]
   meshTranslation 0 0 0.3059
-  meshRotation 1 0 0 3.141592653589793
+  meshRotation 0.9999999999999939 1.1047924809823178e-07 6.764902877785293e-24 3.141592653589793  # Компоновка лотка B ЗЕРКАЛЬНА относительно C/D: его ветвь снизу от ленты
+  # (y от -5.36 до -6.69), а не сверху. Поэтому и рабочая сторона хода
+  # противоположная. Замер по углам: ковш перекрывает осевую линию товара
+  # (y=-5.020) на +30..+150°, а на всех отрицательных уходит вниз, в
+  # сторону ветви, и до ленты не достаёт вовсе — отсюда 0/11 у B при общих
+  # с C/D пределах.
+  hingeMinPosition 0
+  hingeMaxPosition 1.5707963268
+
 }
-# Приёмники товара — это ролл-кейджи ниже (реальная тара), а не серые
-# ящики CollectionBin: те стояли в тех же местах и дублировали их.
 Solid {
   translation 0.72 -2.87858 -0.0230473
   rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
@@ -475,6 +521,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.06 0.09 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж C"
 }
 Solid {
@@ -498,6 +556,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.06 0.09 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж C(1)"
 }
 Solid {
@@ -521,6 +591,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.01 0.21 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж D"
 }
 Solid {
@@ -544,6 +626,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.01 0.21 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж D(1)"
 }
 DEF RECONSTRUCTION SensorRig {

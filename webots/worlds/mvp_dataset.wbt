@@ -450,7 +450,15 @@ MvpSortingTray {
     "../assets/conveyors/mvp/covsh_700m_m.stl"
   ]
   meshTranslation 0 0 0.3059
-  meshRotation 1 0 0 3.141592653589793
+  meshRotation 1 0 0 3.141592653589793  # Компоновка лотка B ЗЕРКАЛЬНА относительно C/D: его ветвь снизу от ленты
+  # (y от -5.36 до -6.69), а не сверху. Поэтому и рабочая сторона хода
+  # противоположная. Замер по углам: ковш перекрывает осевую линию товара
+  # (y=-5.020) на +30..+150°, а на всех отрицательных уходит вниз, в
+  # сторону ветви, и до ленты не достаёт вовсе — отсюда 0/11 у B при общих
+  # с C/D пределах.
+  hingeMinPosition 0
+  hingeMaxPosition 1.5707963268
+
 }
 # Приёмники товара — это ролл-кейджи ниже (реальная тара), а не серые
 # ящики CollectionBin: те стояли в тех же местах и дублировали их.
@@ -475,6 +483,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.06 0.09 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж C"
 }
 Solid {
@@ -498,6 +518,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.06 0.09 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж C(1)"
 }
 Solid {
@@ -521,6 +553,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.01 0.21 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж D"
 }
 Solid {
@@ -544,6 +588,18 @@ Solid {
       ]
     }
   ]
+  # Статичная коллизия: Solid без physics — товар в него упирается, сам он
+  # неподвижен. Меш взят предмасштабированным в метры (roll-k_m.stl), потому
+  # что Webots не принимает Transform внутри boundingObject; неравномерный
+  # scale 0.001/0.0008/0.001 запечён в файл.
+  boundingObject Pose {
+    translation 0.01 0.21 0
+    children [
+      Mesh {
+        url [ "../assets/conveyors/mvp/roll-k_m.stl" ]
+      }
+    ]
+  }
   name "ролл-кейдж D(1)"
 }
 DEF RECONSTRUCTION SensorRig {

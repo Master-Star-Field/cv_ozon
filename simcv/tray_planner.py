@@ -232,6 +232,13 @@ class TrajectoryParams:
     phi_end: float      # рад, конечный угол
     phi0: float         # рад, ФАКТИЧЕСКИЙ угол ковша в начале прогноза
     omega0: float = 0.0 # рад/с, ФАКТИЧЕСКАЯ знаковая скорость в начале прогноза
+    # Фаза возврата. Лоток-заслонка не только встаёт стенкой, но и
+    # ОТКРЫВАЕТСЯ: пойманный товар уносит ветвь, а не сама лопатка. Пока
+    # траектория была строго монотонной, такого движения в пространстве
+    # поиска не существовало и планировщик не находил решения там, где
+    # механизм справляется. ``None`` — прежнее монотонное поведение.
+    t_return: float | None = None    # с, момент начала открытия
+    phi_return: float | None = None  # рад, угол, в который открываемся
 
 
 @dataclass(frozen=True)
@@ -454,14 +461,26 @@ def _actuator_trajectory(
     times: np.ndarray, t_start: np.ndarray, speed_limit: np.ndarray,
     phi_end: np.ndarray, phi0: float, omega0: float,
     acceleration: float,
+    t_return: np.ndarray | None = None,
+    phi_return: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Состояния ``(phi, omega)`` монотонного привода в ``times``.
+    """Состояния ``(phi, omega)`` привода в ``times``.
 
     До ``t_start`` измеренная начальная скорость плавно гасится. После старта
     привод разгоняется не быстрее ``acceleration``, соблюдает ``speed_limit``
     и заранее тормозит к ``phi_end``. Направление выводится из
     ``phi_end - phi0``, поэтому одинаково поддерживаются ``deploy > rest`` и
     ``deploy < rest``.
+
+    ``t_return``/``phi_return`` добавляют ФАЗУ ВОЗВРАТА: с момента
+    ``t_return`` целью становится ``phi_return``, направление пересчитывается
+    от текущего угла. Без них поведение прежнее, монотонное.
+
+    Фаза возврата нужна не для удобства, а по существу задачи: лоток-заслонка
+    ловит товар стенкой и отпускает его, открывшись, — а ветвь уносит его
+    сама. Пока траектория была только монотонной, такого движения в
+    пространстве поиска не существовало, и планировщик не находил решения
+    там, где механизм физически справляется.
     """
     times = np.atleast_1d(np.asarray(times, dtype=float))
     if times.ndim != 1 or np.any(np.diff(times) < 0.0):
@@ -471,6 +490,13 @@ def _actuator_trajectory(
     phi_end = np.atleast_1d(np.asarray(phi_end, dtype=float))
     if not (t_start.shape == speed_limit.shape == phi_end.shape):
         raise ValueError("t_start, speed_limit и phi_end должны иметь одинаковую форму")
+    if (t_return is None) != (phi_return is None):
+        raise ValueError("t_return и phi_return задаются только вместе")
+    if t_return is not None:
+        t_return = np.atleast_1d(np.asarray(t_return, dtype=float))
+        phi_return = np.atleast_1d(np.asarray(phi_return, dtype=float))
+        if t_return.shape != phi_end.shape or phi_return.shape != phi_end.shape:
+            raise ValueError("t_return/phi_return должны совпадать по форме с phi_end")
 
     batch = len(t_start)
     phi = np.full(batch, float(phi0), dtype=float)
@@ -494,12 +520,37 @@ def _actuator_trajectory(
                 phi, angular_velocity = _brake_actuator(
                     phi, angular_velocity, acceleration, wait_dt,
                 )
-            active_dt = step - wait_dt
-            if np.any(active_dt > 0.0):
-                phi, angular_velocity = _advance_actuator(
-                    phi, angular_velocity, speed_limit, phi_end, direction,
-                    acceleration, active_dt,
+            segment_end = interval_start + step
+            if t_return is None:
+                active_dt = step - wait_dt
+                if np.any(active_dt > 0.0):
+                    phi, angular_velocity = _advance_actuator(
+                        phi, angular_velocity, speed_limit, phi_end, direction,
+                        acceleration, active_dt,
+                    )
+            else:
+                # Шаг делится на три части: ожидание старта, ход к phi_end и
+                # возврат к phi_return. Границы поэлементные, поэтому один
+                # общий шаг корректен и для кандидатов с разными t_return.
+                outward_dt = np.clip(
+                    np.minimum(t_return, segment_end)
+                    - np.maximum(t_start, interval_start),
+                    0.0, step,
                 )
+                if np.any(outward_dt > 0.0):
+                    phi, angular_velocity = _advance_actuator(
+                        phi, angular_velocity, speed_limit, phi_end, direction,
+                        acceleration, outward_dt,
+                    )
+                return_dt = np.clip(
+                    segment_end - np.maximum(t_return, interval_start),
+                    0.0, step,
+                )
+                if np.any(return_dt > 0.0):
+                    phi, angular_velocity = _advance_actuator(
+                        phi, angular_velocity, speed_limit, phi_return,
+                        np.sign(phi_return - phi), acceleration, return_dt,
+                    )
             interval_start += step
             remaining_interval -= step
         phi_history[:, column] = phi
@@ -512,10 +563,13 @@ def _phi_from_sweep(
     times: np.ndarray, t_start: np.ndarray, omega: np.ndarray,
     phi_end: np.ndarray, phi0: float, omega0: float = 0.0,
     acceleration: float = 0.0,
+    t_return: np.ndarray | None = None,
+    phi_return: np.ndarray | None = None,
 ) -> np.ndarray:
     """Совместимая обёртка: вернуть только угол траектории привода."""
     return _actuator_trajectory(
         times, t_start, omega, phi_end, phi0, omega0, acceleration,
+        t_return=t_return, phi_return=phi_return,
     )[0]
 
 
@@ -599,10 +653,32 @@ def actuator_motion_time(
 
 
 def engage_lead_time(node: SortingNode) -> float:
-    """За сколько секунд до оси лотка начинать receding-horizon расчёт."""
+    """За сколько секунд до оси лотка начинать receding-horizon расчёт.
+
+    Кроме времени хода привода горизонт включает время, за которое товар
+    ПРОЕЗЖАЕТ вылет ковша по ленте. Для лотка-весла это было не нужно: взмах
+    сам переносил товар, и всё укладывалось в длительность хода. Для
+    лотка-заслонки взаимодействие длится ровно столько, сколько товар едет
+    вдоль вставшей стенки, — и без этого слагаемого горизонт оказывается
+    короче окна допустимости, то есть контроллер начинает считать уже на его
+    излёте и не успевает довернуть.
+
+    Замер на нынешней конфигурации: без слагаемого горизонт 1.196 м при окне
+    допустимости 1.5-2.0 м — план находился, но кандидатов оставалось 2-4 из
+    сотен, и ковш доходил лишь до -12° вместо -90°.
+
+    Вылет берётся из фактической геометрии ковша, скорость — из ленты,
+    поэтому число не подбирается и следует за конфигурацией само.
+    """
     sweep_time = actuator_motion_time(node)
+    reach = max(
+        float(np.linalg.norm(np.asarray(part, dtype=float), axis=1).max())
+        for part in node.tray_polygon_local
+    )
+    belt_speed = float(np.linalg.norm(np.asarray(node.source_velocity, dtype=float)))
+    traverse_time = reach / max(belt_speed, 1e-9)
     return ENGAGE_WINDOW_FRACTION * (
-        ENGAGE_SWEEP_MULTIPLIER * sweep_time + TRAVEL_BUFFER_S
+        ENGAGE_SWEEP_MULTIPLIER * sweep_time + traverse_time + TRAVEL_BUFFER_S
     )
 
 
@@ -630,10 +706,16 @@ def angle_at(node: SortingNode, params: TrajectoryParams, t: float) -> float:
     исполняется только небольшой префикс траектории (receding horizon),
     остальное будет пересчитано на следующем такте по новой позе.
     """
+    has_return = params.t_return is not None and params.phi_return is not None
     phi = _phi_from_sweep(
         np.array([t]), np.array([params.t_start]), np.array([params.omega]),
         np.array([params.phi_end]), params.phi0, params.omega0,
         node.angular_acceleration,
+        # Фазу возврата обязан отдавать и этот путь: контроллер берёт уставку
+        # мотора именно отсюда, и без неё он исполнил бы только закрытие
+        # заслонки, никогда её не открывая.
+        t_return=np.array([params.t_return]) if has_return else None,
+        phi_return=np.array([params.phi_return]) if has_return else None,
     )
     rest, deploy = node.angle_limits
     lo, hi = min(rest, deploy), max(rest, deploy)
@@ -861,6 +943,7 @@ def rollout(
     phi0: float | None = None, omega0: float = 0.0,
     max_steps: int = MAX_ROLLOUT_STEPS, dt: float = ROLLOUT_DT, return_path: bool = False,
     return_support: bool = False,
+    t_return: np.ndarray | None = None, phi_return: np.ndarray | None = None,
 ):
     """Векторизованный по батчу кандидатов SE(2)-прогон.
 
@@ -887,7 +970,7 @@ def rollout(
     times = np.arange(max_steps) * dt
     phi_t, _omega_t = _actuator_trajectory(
         times, t_start, omega, phi_end, float(phi0), float(omega0),
-        node.angular_acceleration,
+        node.angular_acceleration, t_return=t_return, phi_return=phi_return,
     )  # (B,T)
 
     center = np.tile(np.asarray(product.center, dtype=float), (batch, 1))
@@ -1013,12 +1096,23 @@ def cost(
     node: SortingNode, center: np.ndarray, yaw: np.ndarray, contour: np.ndarray,
     stuck_junction: np.ndarray, elapsed_steps: np.ndarray, dt: float,
     weights: tuple[float, float, float, float] = (1.0, 50.0, 500.0, 0.05),
+    t_start: np.ndarray | None = None, w_start: float = 2.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """J = w_c·d(center,centerline)² + w_o·D_out + w_j·[застрял в стыке] + w_t·время.
+    """J = w_c·d(center,centerline)² + w_o·D_out + w_j·[застрял] + w_t·время
+    + w_start·t_start.
 
     Лексикографический по духу порядок весов: `w_j ≫ w_o ≫ w_c` — попадание
     всего контура в безопасную зону важнее, чем не зависнуть в стыке между
     лентами важнее, чем точное центрирование (см. план v2, §2.3).
+
+    ``w_start`` штрафует ОТКЛАДЫВАНИЕ старта. Без него планы «начать сейчас»
+    и «подождать и начать позже» равноценны, пока оба допустимы, — а в
+    receding horizon это не так: исполняется только префикс длиной в один
+    такт, и у отложенного плана этот префикс означает «стоять на месте». На
+    следующем такте выбирается снова отложенный план, и ковш не трогается
+    вовсе. Замер на живом прогоне: планировщик стабильно отдавал
+    t_start=0.47 с при feasible=True, а фактический угол так и оставался
+    0°, пока товар не уходил из окна.
     """
     w_c, w_o, w_j, w_t = weights
     batch = center.shape[0]
@@ -1029,6 +1123,8 @@ def cost(
         w_c * d ** 2 + w_o * out_area + w_j * stuck_junction.astype(float)
         + w_t * elapsed_steps.astype(float) * dt
     )
+    if t_start is not None:
+        j = j + w_start * np.asarray(t_start, dtype=float)
     return j, out_area
 
 
@@ -1041,6 +1137,7 @@ def plan(
     weights: tuple[float, float, float, float] = (1.0, 50.0, 500.0, 0.05),
     feasibility_tol_m: float = 0.02,
     n_start: int = 9, n_omega: int = 8, n_end: int = 3,
+    n_hold: int = 3,
     omega_min_fraction: float = 0.125,
     omega_max: float | None = None,
     approach_time_s: float | None = None,
@@ -1074,7 +1171,7 @@ def plan(
     состояние привода. Rollout применяет тот же предел ускорения, который
     задан в ``SortingNode.angular_acceleration``.
     """
-    _rest, deploy = node.angle_limits
+    rest, deploy = node.angle_limits
     # Прогноз стартует из ФАКТИЧЕСКОГО угла ковша, а не из угла покоя:
     # угол шарнира — часть состояния MPC (см. ``TrajectoryParams.phi0``).
     phi0 = clamp_actuator_angle(node, current_angle)
@@ -1142,17 +1239,35 @@ def plan(
     omega_grid = np.linspace(omega_max * omega_min_fraction, omega_max, n_omega)
     phi_end_grid = np.linspace(phi0, deploy, n_end)
 
-    T, W, E = np.meshgrid(t_start_grid, omega_grid, phi_end_grid, indexing="ij")
+    # Четвёртая ось сетки — сколько ДЕРЖАТЬ стенку закрытой после прихода в
+    # phi_end, прежде чем открыться обратно в дом. hold=+inf воспроизводит
+    # прежнее монотонное поведение (не открываться вовсе), поэтому старые
+    # решения из пространства поиска не пропадают, а к ним добавляются
+    # решения вида «поймал и отпустил».
+    hold_grid = np.concatenate((
+        np.linspace(0.0, max(approach_time_s, dt), max(1, n_hold - 1)),
+        [np.inf],
+    ))
+    T, W, E, H = np.meshgrid(
+        t_start_grid, omega_grid, phi_end_grid, hold_grid, indexing="ij",
+    )
     t_start = T.ravel()
     omega = W.ravel()
     phi_end = E.ravel()
+    hold = H.ravel()
+    sweep_s = np.abs(phi_end - phi0) / np.maximum(np.abs(omega), 1e-9)
+    t_return = t_start + sweep_s + hold
+    phi_return = np.full_like(phi_end, float(rest))
+    finite = np.isfinite(t_return)
 
     center, yaw, on_target, stuck, elapsed, path = rollout(
         node, product, t_start, omega, phi_end, phi0=phi0, omega0=omega0,
         max_steps=max_steps, dt=dt, return_path=True,
+        t_return=np.where(finite, t_return, np.inf), phi_return=phi_return,
     )
     j, out_area = cost(
         node, center, yaw, product.contour, stuck, elapsed, dt, weights=weights,
+        t_start=t_start,
     )
 
     # Допустимость = физически состоявшийся перенос, а не только близость
@@ -1176,6 +1291,8 @@ def plan(
         return TrajectoryParams(
             t_start=float(t_start[i]), omega=float(omega[i]),
             phi_end=float(phi_end[i]), phi0=phi0, omega0=omega0,
+            t_return=float(t_return[i]) if finite[i] else None,
+            phi_return=float(phi_return[i]) if finite[i] else None,
         )
 
     def _result(best: int, feasible: bool) -> PlanResult:

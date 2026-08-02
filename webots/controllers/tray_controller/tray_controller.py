@@ -221,9 +221,19 @@ class TrayController:
         self.receiver.enable(self.time_step)
         self._draw_label()
 
-        self.rest_angle = 0.0
-        self.deploy_angle = self.motor.getMaxPosition()
-        self.motor.setPosition(self.rest_angle)
+        self.rest_angle = float(self.motor.getMinPosition())
+        self.deploy_angle = float(self.motor.getMaxPosition())
+        # BASELINE различает ДВА положения покоя, и это принципиально:
+        #   park  — лоток вдоль ленты, НИКОМУ не мешает; здесь он ждёт;
+        #   ready — стенка поперёк ленты, готов принять СВОЙ товар.
+        # Уходить в ready заранее и стоять там нельзя: лотки стоят
+        # последовательно, и если каждый заранее поднимет стенку, товар для
+        # дальнего лотка просто не доедет — предыдущие перегородят путь.
+        # Поэтому ready занимается ТОЛЬКО под конкретный товар, по своему
+        # лазерному событию, а толчок — это возврат из ready в park.
+        self.ready_angle = float(self.motor.getMinPosition())
+        self.park_angle = float(self.motor.getMaxPosition())
+        self.motor.setPosition(self.park_angle)
 
         self.sorting_node, self.belt_speed_m_s = self._build_sorting_node(tray_pose)
 
@@ -741,9 +751,51 @@ class TrayController:
             )
             return
 
+        # Скорость толчка выдаёт МОДУЛЬ ОПТИМАЛЬНОГО УПРАВЛЕНИЯ — один раз,
+        # здесь, на конкретный товар. maxVelocity/maxTorque привода остаются
+        # только НИЗКОУРОВНЕВЫМ потолком: гнать толчок всегда на пределе
+        # значит выбивать лёгкий товар за дальний край ветви. Если
+        # допустимого плана нет, откатываемся на предел привода — это хуже,
+        # но лучше, чем не толкнуть вовсе.
+        push_omega = float(self.motor.getMaxVelocity())
+        try:
+            # Планировать надо позу товара НА МОМЕНТ ТОЛЧКА, а не на момент
+            # скана: в момент скана товар за 3+ метра, это заведомо вне окна
+            # достижимости, плана нет, и мы молча откатываемся на предел
+            # привода — то есть толкаем на максимуме и выбиваем товар за
+            # дальний край ветви. К началу толчка передняя кромка не доехала
+            # до оси лотка ровно на длительность толчка.
+            full_sweep_s = float(tray_planner.actuator_motion_time(
+                self.sorting_node,
+                current_angle=self.ready_angle, target_angle=self.park_angle,
+            ))
+            lead_at_push = full_sweep_s * speed + 0.5 * length
+            product = tray_planner.ProductState(
+                center=(self.trigger_x - direction * lead_at_push,
+                        self.sorting_node.source_centerline_y),
+                yaw=float(decision.yaw_rad), contour=decision.contour_local_m,
+            )
+            result = tray_planner.plan(
+                self.sorting_node, product,
+                omega_max=float(self.motor.getMaxVelocity()),
+                approach_time_s=lead_at_push / speed,
+                current_angle=self.ready_angle,
+            )
+            if result.feasible:
+                push_omega = abs(float(result.params.omega))
+            else:
+                print(
+                    f"[tray_controller x={self.trigger_x}] планировщик не дал "
+                    f"допустимой скорости (вынос {1000*result.outside_distance_m:.0f} мм), "
+                    f"толкаю на пределе привода"
+                )
+        except Exception:
+            traceback.print_exc()
+
         sweep_time = float(tray_planner.actuator_motion_time(
             self.sorting_node,
-            current_angle=self.rest_angle, target_angle=self.deploy_angle,
+            current_angle=self.ready_angle, target_angle=self.park_angle,
+            speed_limit=push_omega,
         ))
         # Передняя кромка товара приходит на trigger_x раньше его центра.
         leading_arrival = float(decision.scan_ended_s) + max(0.0, distance - length) / speed
@@ -751,7 +803,7 @@ class TrayController:
         trailing_arrival = float(decision.scan_ended_s) + distance / speed
         try:
             swept = float(active_sweep_planner.swept_x_extent(
-                self.sorting_node, self.rest_angle, self.deploy_angle,
+                self.sorting_node, self.ready_angle, self.park_angle,
             ))
         except Exception:
             swept = 0.0
@@ -763,16 +815,51 @@ class TrayController:
             "category": decision.category,
             "deploy_at": deploy_at,
             "retract_at": retract_at,
+            "omega": push_omega,
         })
         print(
             f"[tray_controller x={self.trigger_x}] BASELINE класс={decision.category}: "
             f"путь={distance:.3f} м, L={length:.3f} м, v={speed:.3f} м/с, "
-            f"взмах={sweep_time:.3f} с, след={swept:.3f} м -> "
-            f"deploy={deploy_at:.3f} с, retract={retract_at:.3f} с"
+            f"толчок={sweep_time:.3f} с при omega={push_omega:.2f} рад/с, "
+            f"след={swept:.3f} м -> готовность сейчас, толчок={deploy_at:.3f} с, "
+            f"парковка={retract_at:.3f} с"
         )
 
     def _update_simple_schedule(self, now: float) -> None:
-        """BASELINE: разомкнутое исполнение готового расписания."""
+        """BASELINE: разомкнутое исполнение готового расписания.
+
+        idle(park) -> preparing(ready) -> толчок(park) -> idle. Скорость
+        толчка берётся из расписания (её выдал планировщик), а не с предела
+        привода.
+        """
+        if self.simple_state == "preparing":
+            command = self.scheduled[0] if self.scheduled else None
+            if command is None:
+                self.simple_state = "idle"
+                return
+            if now >= command["deploy_at"]:
+                self.scheduled.popleft()
+                self.motor.setVelocity(float(command["omega"]))
+                self.motor.setPosition(self.park_angle)
+                self.simple_state = "pushing"
+                self.simple_deadline = now + self._sweep_timeout(self.park_angle)
+                print(
+                    f"[tray_controller x={self.trigger_x}] BASELINE толчок "
+                    f"omega={command['omega']:.2f} рад/с, "
+                    f"опоздание={max(0.0, now - command['deploy_at']):.3f} с"
+                )
+            return
+        if self.simple_state == "pushing":
+            reached = abs(
+                float(self.sensor.getValue()) - self.park_angle
+            ) <= ANGLE_TOLERANCE_RAD
+            timed_out = (
+                self.simple_deadline is not None and now >= self.simple_deadline
+            )
+            if reached or timed_out:
+                self.motor.setVelocity(float(self.motor.getMaxVelocity()))
+                self.simple_state = "idle"
+            return
         if self.simple_state == "deploying":
             reached = abs(
                 float(self.sensor.getValue()) - self.deploy_angle
@@ -812,16 +899,14 @@ class TrayController:
                     f"{now - command['retract_at']:.3f} с"
                 )
                 continue
-            if now < command["deploy_at"]:
-                return
-            self.scheduled.popleft()
-            self.simple_retract_at = float(command["retract_at"])
-            self.motor.setPosition(self.deploy_angle)
-            self.simple_state = "deploying"
-            self.simple_deadline = now + self._sweep_timeout(self.deploy_angle)
+            # Своё событие получено — поднимаем стенку СЕЙЧАС и ждём в ней
+            # предсказанного момента толчка.
+            self.motor.setVelocity(float(self.motor.getMaxVelocity()))
+            self.motor.setPosition(self.ready_angle)
+            self.simple_state = "preparing"
             print(
-                f"[tray_controller x={self.trigger_x}] BASELINE взмах, "
-                f"опоздание={max(0.0, now - command['deploy_at']):.3f} с"
+                f"[tray_controller x={self.trigger_x}] BASELINE готовность: "
+                f"стенка поднята, толчок в {command['deploy_at']:.3f} с"
             )
             return
 
