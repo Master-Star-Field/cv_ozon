@@ -78,7 +78,21 @@ Python из `.venv`, где уже установлены NumPy и OpenCV. Дл�
 | `mvp_box.wbt` | один `box_400_400_300` по кругу | нагрузочный тест: только один товар, интервал 0.7 с (~700 мм при 1 м/с) |
 | `mvp_dataset.wbt` | `webots/worlds/dataset/` (492 меша, рекурсивно) | прогон полного пайплайна на эталонном датасете, тот же интервал |
 | `mvp_custom.wbt` | `webots/assets/products_custom/` (пусто, положите свои STL) | прогон на произвольном наборе товаров — см. `products_custom/README.md` |
-| `mvp_geometry_editor.wbt` | — | у всех узлов `controller "<none>"`, спавнер убран; только солиды/джойнты/`Track` — свободно двигайте геометрию и лотки, сохраняйте Ctrl+S |
+| `mvp_geometry_editor.wbt` | — | `MvpConveyorSystem`/`MvpSortingTray`/`SensorRig` развёрнуты в базовые узлы (без DEF/customData/controllerArgs), спавнер убран; свободно двигайте/выделяйте каждую дорожку, лоток и камеру по отдельности, сохраняйте Ctrl+S |
+
+В `mvp_geometry_editor.wbt` три PROTO не используются как инстансы — их тела
+развёрнуты прямо в файле: пять `Track` конвейера, два лотка (`HingeJoint` +
+STL-серп) и измерительный портал (только пять `Camera` + `Lidar`, без
+`Display`/`Emitter` реконструкции). Это сделано вручную по исходным
+`.proto` (без JS-шаблонов, кроме `MvpTrack.proto`, где шаблон — чистая
+арифметика двух чисел, без циклов) — числа совпадают со значениями по
+умолчанию, действующими в `mvp.wbt`. `Robot`-обёртки остались только там, где
+это требует сам Webots (устройства — `LinearMotor`/`RotationalMotor`/`Camera`/
+`Lidar` — обязаны иметь предка `Robot`), и у всех `controller "<none>"`. DEF
+верхнего уровня (`CONVEYOR_SYSTEM`, `RECONSTRUCTION`) убраны — они были нужны
+только для `--reference-def`, который здесь не читается; внутренние DEF/USE
+на колёсах и прямых секциях дорожек оставлены — это экономия дублирования
+геометрии, а не алгоритмическая привязка.
 
 `mvp_dataset.wbt` и `mvp_custom.wbt` используют `product_spawner.py --products-dir`
 вместо `--sequence`/`catalog.json`: размер/масса/цвет товара считаются на лету
