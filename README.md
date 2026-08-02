@@ -23,31 +23,120 @@
 
 ## Установка
 
-Нужен Python 3.11–3.13. Один скрипт создаёт полное окружение для расчётов,
-визуализации, тестов и контроллера Webots:
+Нужен **Python 3.11–3.13** и **Webots R2025a**. Webots ставится приложением с
+[cyberbotics.com](https://cyberbotics.com/) — через pip он не устанавливается,
+модуль `controller` даёт само приложение.
+
+### macOS / Linux
 
 ```bash
+git clone <repo> && cd cv_ozon
 bash setup_env.sh
-source .venv/bin/activate
-python -m pytest -q
 ```
 
-Все пакеты перечислены в `requirements.txt`. Сам Webots и его модуль
-`controller` устанавливаются приложением Webots, а не через pip.
+### Windows (PowerShell)
+
+`setup_env.sh` — bash-скрипт; на Windows те же шаги выполняются вручную:
+
+```powershell
+git clone <repo>; cd cv_ozon
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install --upgrade pip wheel setuptools
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+### Проверка установки (везде одинаково)
+
+```bash
+# macOS / Linux
+.venv/bin/python -m pytest -q
+# Windows
+.venv\Scripts\python -m pytest -q
+```
+
+Ожидается `164 passed`. Дальше в примерах пишется `python` — подразумевается
+интерпретатор из `.venv`.
 
 ## Запуск Webots
 
-Установите Webots R2025a, затем выполните:
+Один раз привязать Webots к окружению проекта и подготовить ассеты:
 
 ```bash
-.venv/bin/python scripts/webots/configure_python.py --preferences
-.venv/bin/python scripts/webots/prepare_assets.py
-.venv/bin/python scripts/webots/run.py --product cylinder
+python scripts/webots/configure_python.py --preferences
+python scripts/webots/prepare_assets.py
 ```
 
-После настройки Python полностью перезапустите Webots. Подробное описание
-сцены, датчиков, редактирования SensorRig и добавления товаров находится в
-[webots/README.md](webots/README.md).
+**После этого Webots нужно полностью перезапустить** — он читает настройки
+Python при старте.
+
+Скрипт `run.py` сам находит Webots: сперва в `PATH`, затем в типовых местах
+установки для macOS, Linux (tarball, apt, snap) и Windows. Если не нашёл —
+выведет список проверенных путей.
+
+### Основной стенд
+
+```bash
+python scripts/webots/run.py --mvp --stdio
+```
+
+Полная линия: подача, измерительный портал, три сортировочных лотка,
+ролл-кейджи. Последовательность из 11 товаров `data/Stl`, интервал 6 с.
+
+| флаг | назначение |
+|---|---|
+| `--stdio` | печатать вывод контроллеров в терминал |
+| `--fast` | режим fast (быстрее реального времени; **для записи видео не включать**) |
+| `--batch` | без окон и GUI-панелей |
+| `--interval N` | интервал подачи, с (по умолчанию из мира) |
+| `--product SLUG --count N` | подать только один товар N раз |
+
+### Сценарии запуска
+
+```bash
+# один короб, 3 штуки
+python scripts/webots/run.py --mvp --product box_400_400_300 --count 3 --stdio
+
+# все 11 товаров плотнее, интервал 2 с
+python scripts/webots/run.py --mvp --interval 2 --stdio
+
+# только короб (отдельный мир)
+python scripts/webots/run.py --world mvp_box.wbt --stdio
+
+# эталонный датасет (492 меша, см. webots/README.md о его получении)
+python scripts/webots/run.py --world mvp_dataset.wbt --stdio
+
+# ПРОИЗВОЛЬНЫЙ набор STL из любой папки
+python scripts/webots/run.py --world mvp_custom.wbt \
+    --products-dir /путь/к/папке/со/stl --interval 3 --stdio
+```
+
+Для произвольного датасета путь может быть абсолютным или относительно корня
+проекта, поиск рекурсивный. Габариты, коллизия, масса и цвет считаются из
+самих мешей на лету и кешируются в `webots/assets/products_cache/`.
+
+Отдельно: `--rig-editor` открывает мир ручной настройки измерительного
+портала, `--world mvp_geometry_editor.wbt` — мир редактирования компоновки
+(без контроллеров).
+
+### Запись видео
+
+Записывать нужно **без `--fast`**, иначе картинка получится ускоренной:
+
+```bash
+python scripts/webots/run.py --mvp --stdio
+```
+
+Дальше в Webots иконка киноплёнки на панели или `Simulation → Make Movie`:
+запись идёт в симуляционном времени независимо от real-time factor.
+
+### Диагностика
+
+| переменная | что делает |
+|---|---|
+| `SIMCV_TRAY_VIEW=C` | 2D-карта планировщика лотка C |
+| `SIMCV_TRAY_DEBUG_ANGLE=1` | потактовая печать дистанции, угла, допустимости |
+| `SIMCV_TRAY_PARK=1` | лоток выставлен в конечное положение, планировщик выключен |
+| `SIMCV_TRAY_SWEEP_TEST=4` | гоняет ковш и печатает заданный угол против датчика |
 
 ## Рабочий алгоритм
 
@@ -139,42 +228,85 @@ python -m scripts.benchmarks.poses \
 ## Структура
 
 ```text
-simcv/
+simcv/                      рабочие алгоритмы
   segmentation/             RGB-сегментация товара
   sensors/                  виртуальные камеры и профилометр тестбенча
-  reconstruction/          локальное уточнение поверхности
-  webots_adapter.py        преобразование показаний Webots
-  reconstruct.py           визуальная оболочка и сетка состояний
-  estimate.py              габариты, сечения и круглость
-  topview.py               классическая круглость по верхней камере
+  reconstruction/           локальное уточнение поверхности
+  reconstruct.py            визуальная оболочка и сетка состояний
+  estimate.py               габариты, сечения и круглость
+  classify.py               ЕДИНСТВЕННЫЙ источник правила категорий B/C/D
+  topview.py                круглость по верхней камере
+  webots_adapter.py         преобразование показаний Webots
+  tray_planner.py           геометрический планировщик лотка
+  tray_scene.py             чтение геометрии лотка прямо из .wbt
+  conveyor_geometry.py      геометрия полотен из customData + сверка с PROTO
 webots/
-  protos/                   переносимые SensorRig и Product
-  controllers/              рабочий контроллер реконструкции
-  worlds/                   подготовленные сцены товаров
+  protos/                   SensorRig, MvpConveyorSystem, MvpSortingTray, Product
+  controllers/              reconstruction_controller, tray_controller,
+                            product_spawner, mvp_conveyor_controller
+  worlds/                   mvp и производные миры
+  assets/                   меши конвейеров, лотков и товаров
 scripts/
-  webots/                   настройка, генерация миров и запуск
+  webots/                   настройка, генерация ассетов, запуск
   benchmarks/               измерение качества и времени
   analysis/                 независимый анализ STL
-tests/                      автоматические проверки
-docs/                       математика, ограничения и производительность
+  visualize_tray_plan.py    офлайн-разбор плана лотка без Webots
+tests/                      164 автоматические проверки
+docs/                       алгоритмы, геометрия стенда, эксперименты
+data/Stl/                   11 исходных моделей товаров
+models/                     исходные CAD-модели компоновки
 examples/                   проверенный результат рабочего Webots-тракта
 ```
 
-В репозитории оставлен один рабочий тракт, совпадающий с интеграцией Webots.
+Миры:
+
+| мир | назначение |
+|---|---|
+| `mvp.wbt` | основной стенд, 11 товаров `data/Stl` |
+| `mvp_box.wbt` | поток из одного короба |
+| `mvp_dataset.wbt` | эталонный датасет 492 меша |
+| `mvp_custom.wbt` | произвольная папка STL (`--products-dir`) |
+| `mvp_geometry_editor.wbt` | редактирование компоновки, без контроллеров |
+| `sensor_rig_calibration.wbt` | ручная настройка измерительного портала |
+
+Однотоварные миры `conveyor_*.wbt` генерируются `prepare_assets.py` при
+первом запуске и в репозитории не хранятся.
+
+## Результаты
+
+| измерение | значение |
+|---|---|
+| ошибка габаритов по осям | 1.3 / 1.3 / 1.1 мм |
+| совпадение категорий, офлайн | 10/11 (91%) |
+| совпадение категорий, живой Webots | 10/11 |
+| такт лотка | 0.659 с при требовании 0.7 с |
+| плотность потока | работает до интервала ≈3 с |
+
+Методика, условия и разбор каждого расхождения — в
+[docs/experiments.md](docs/experiments.md).
 
 ## Ограничения
 
 - визуальная оболочка не восстанавливает скрытые вогнутости и низ товара;
 - профилометр видит только верхнюю поверхность;
-- результат зависит от сегментации, калибровки и синхронизации;
-- текущая обработка выполняется на CPU;
-- допустимая задержка определяется расстоянием от сканера до исполнительного
-  механизма и должна проверяться по p99 на независимом наборе товаров.
+- критерий круглости `K = r_min/r_max` не распознаёт ребристые тела: цилиндр
+  с продольными балками даёт `K = 0.704` и уходит в B вместо D;
+- на телах толщиной порядка миллиметров разрешения реконструкции не хватает
+  (ручка 148×13×9 мм);
+- лотки стоят последовательно, поэтому при интервале подачи менее ≈3 с
+  поднятая стенка верхнего лотка перехватывает товары нижних;
+- обработка выполняется на CPU.
 
-Документы:
+## Документация
 
-- [архитектура реконструкции](docs/reconstruction.md);
-- [математическая модель](docs/reconstruction_math.md);
-- [алгоритмы сечений](docs/section_algorithms.md);
-- [производительность](docs/performance.md);
-- [актуальный пример Webots](examples/README.md).
+| документ | о чём |
+|---|---|
+| [docs/experiments.md](docs/experiments.md) | эксперименты: методика, числа, разбор |
+| [docs/webots_mvp_geometry.md](docs/webots_mvp_geometry.md) | геометрия стенда, все размеры |
+| [docs/tray_activation_algorithm.md](docs/tray_activation_algorithm.md) | управление лотками |
+| [docs/reconstruction.md](docs/reconstruction.md) | архитектура реконструкции |
+| [docs/reconstruction_math.md](docs/reconstruction_math.md) | математическая модель |
+| [docs/section_algorithms.md](docs/section_algorithms.md) | алгоритмы круглых сечений |
+| [docs/performance.md](docs/performance.md) | производительность |
+| [webots/README.md](webots/README.md) | сцена, датчики, добавление товаров |
+| [examples/README.md](examples/README.md) | пример результата тракта |
