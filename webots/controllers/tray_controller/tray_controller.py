@@ -28,6 +28,7 @@ manifest'а, а не задаётся числами в ``controllerArgs``: в �
 from __future__ import annotations
 
 import argparse
+import dataclasses
 from collections import deque
 import json
 import math
@@ -221,8 +222,18 @@ class TrayController:
         self.receiver.enable(self.time_step)
         self._draw_label()
 
-        self.rest_angle = float(self.motor.getMinPosition())
-        self.deploy_angle = float(self.motor.getMaxPosition())
+        # СТЕНКА — предел, ДАЛЬШЕ отстоящий от нуля; ПОКОЙ (вдоль ленты,
+        # никому не мешает) — ближний к нулю. Порядок пределов Webots для
+        # этого непригоден: там всегда min < max, а у лотков зеркальной
+        # компоновки стенка лежит в ПЛЮСЕ. У C/D пара (-90, 0) читалась
+        # верно случайно, а у B пара (0, +90) переворачивала фазы — он
+        # парковался стенкой ПОПЕРЁК ленты и «готовился», уходя с неё, то
+        # есть отрабатывал ровно наоборот и толкал товар не в свою ветвь.
+        _lo = float(self.motor.getMinPosition())
+        _hi = float(self.motor.getMaxPosition())
+        self.rest_angle, self.deploy_angle = (
+            (_lo, _hi) if abs(_lo) >= abs(_hi) else (_hi, _lo)
+        )
         # BASELINE различает ДВА положения покоя, и это принципиально:
         #   park  — лоток вдоль ленты, НИКОМУ не мешает; здесь он ждёт;
         #   ready — стенка поперёк ленты, готов принять СВОЙ товар.
@@ -231,11 +242,17 @@ class TrayController:
         # дальнего лотка просто не доедет — предыдущие перегородят путь.
         # Поэтому ready занимается ТОЛЬКО под конкретный товар, по своему
         # лазерному событию, а толчок — это возврат из ready в park.
-        self.ready_angle = float(self.motor.getMinPosition())
-        self.park_angle = float(self.motor.getMaxPosition())
+        self.ready_angle = self.rest_angle
+        self.park_angle = self.deploy_angle
         self.motor.setPosition(self.park_angle)
 
         self.sorting_node, self.belt_speed_m_s = self._build_sorting_node(tray_pose)
+        # Узел планировщика описывает ТОЛЧОК: из стенки в покой. Загрузчик
+        # отдаёт пределы в порядке Webots (min, max), поэтому здесь их
+        # приводим к смысловому порядку.
+        self.sorting_node = dataclasses.replace(
+            self.sorting_node, angle_limits=(self.rest_angle, self.deploy_angle),
+        )
 
         # "Когда уже пора начинать дорогой MPC" (TRACKING перед SWEEPING) —
         # ДОЛЖНО укладываться в окно, которое сам rollout

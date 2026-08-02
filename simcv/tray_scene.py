@@ -717,12 +717,10 @@ def load_tray_scene(
     tray_pivot = (float(relative_pose[0, 3]), float(relative_pose[1, 3]))
 
     motor = _named_block(proto_tokens, "RotationalMotor", "hinge_motor")
-    # Дом (парковка) — minPosition, рабочий конец — maxPosition. Лоток-
-    # заслонка ПАРКУЕТСЯ УЖЕ ПОВЁРНУТЫМ к дорожке (-90°) и ждёт там: доворот
-    # на 90° под конкретный товар в такт не укладывается — живой прогон
-    # показывал, что за окно допустимости ковш успевал дойти лишь до -26°.
-    # Рабочий ход — это ВОЗВРАТ к нулю, он же и заталкивает товар на ветвь;
-    # после чего лоток снова уходит в парковку под следующий товар.
+    # Контракт загрузчика: angle_limits = (minPosition, maxPosition) как есть.
+    # Какой из пределов «стенка», а какой «покой», решает контроллер — это
+    # зависит от компоновки конкретного лотка, а не от порядка пределов
+    # Webots (там всегда min < max).
     rest_angle = _resolved_motor_value(
         proto_tokens, motor, "minPosition", world_tokens, tray_block, defaults,
     )
