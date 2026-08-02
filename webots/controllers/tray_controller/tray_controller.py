@@ -64,7 +64,7 @@ PROTOS_DIR = ROOT / "webots" / "protos"
 # meshTranslation/meshRotation в MvpSortingTray.proto), см. _resolve_tray_mesh.
 # Меш уже в метрах на диске (Webots не принимает Transform в boundingObject),
 # scale больше не нужен.
-DEFAULT_TRAY_MESH_PATH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_500mm_m.stl"
+DEFAULT_TRAY_MESH_PATH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_700m_m.stl"
 # Начало координат STL совпадает с кромкой ковша у оси шарнира, поэтому
 # поворот тут тождественный, а перенос — только подъём по Z на высоту ленты
 # (см. meshTranslation/meshRotation в MvpSortingTray.proto). Ненулевые XY или
