@@ -21,38 +21,20 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
 EXTERNPROTO "../protos/CollectionBin.proto"
 IMPORTABLE EXTERNPROTO "../protos/Product.proto"
-# MvpConveyorSystem.proto, MvpSortingTray.proto и SensorRig.proto ниже НЕ
-# используются как PROTO-инстансы — их содержимое развёрнуто в базовые узлы
-# (Track/HingeJoint/Camera/Lidar) прямо в этом файле, без DEF-имён и
-# controller-обвязки, чтобы дорожки, лотки и крепления датчиков были обычными
-# независимыми узлами: выделяются и двигаются в Scene Tree как угодно, без
-# ограничений экспонированных полей PROTO. Числа — те же значения по
-# умолчанию, что действуют в mvp.wbt (там поля тоже нигде не переопределены).
+# Конвейер и лотки ниже — базовые узлы (Robot/Track/TrackWheel/HingeJoint/
+# Solid), не PROTO-инстансы: тот же подход, что в коммите b5dac59
+# (webots/worlds/mvp_base_nodes.wbt, позже удалён как дубль-мир в 8c76d68,
+# но именно ЭТА структура и нужна для свободной правки). Каждая дорожка и
+# каждый лоток — отдельный Robot верхнего уровня без DEF, без
+# boundingObject/physics/устройств: чисто геометрия и HingeJoint, двигайте и
+# вращайте что угодно мышью, ничего ни с чем не рассинхронизируется, потому
+# что синхронизировать нечего. Числа — актуальные из mvp.wbt /
+# MvpConveyorSystem.proto / MvpSortingTray.proto на сегодня.
 
 WorldInfo {
   title "Редактор геометрии MVP: солиды/джойнты/траки без контроллеров"
   basicTimeStep 1
   randomSeed 20250729
-  contactProperties [
-    ContactProperties {
-      material1 "product material"
-      material2 "материал движущейся ленты"
-      coulombFriction [
-        1.2
-      ]
-      bounce 0
-      softCFM 0.0001
-    }
-    ContactProperties {
-      material1 "product material"
-      material2 "материал сортировочного лотка"
-      coulombFriction [
-        0.9
-      ]
-      bounce 0
-      softCFM 0.0001
-    }
-  ]
 }
 Viewpoint {
   orientation 0.11026805810044489 0.5765078343790265 -0.8096169910904548 1.083571230746922
@@ -382,534 +364,399 @@ StraightStairs {
     }
   ]
 }
-# Редактор геометрии: PROTO развёрнуты в базовые узлы, controller
-# "<none>" на всех Robot-обёртках, где физически нужен ход из-за моторных
-# устройств (LinearMotor/RotationalMotor/Camera/Lidar требуют предка Robot
-# в Webots, но без контроллера они просто ничего не читают и не пишут).
-# Ни DEF на верхнем уровне, ни customData, ни controllerArgs — всё это было
-# нужно только Supervisor-обвязке (--reference-def и т.п.), которая здесь не
-# запускается. Каждая дорожка/лоток/камера — независимый узел, выделяйте и
-# двигайте в Scene Tree как угодно, сохраняйте Ctrl+S.
 Robot {
-  name "конвейерная система MVP"
-  controller "<none>"
+  translation 0.00000512861 -5.03 0
+  rotation 0 0 1 1.5707953072
   children [
-    Pose {
-      translation 0.00000512861 -5.03 0
-      rotation 0 0 1 1.5707953072
+    Track {
+      translation 0 0 0.45
+      rotation 0 0 1 1.5707963268
       children [
-        Track {
-          translation 0 0 0.45
-          rotation 0 0 1 1.5707963268
-          name "дорожка main"
-          children [
-            TrackWheel {
-              position -2.3125 0
-              radius 0.051
-              children [
-                DEF MAIN_WHEEL Pose {
-                  children [
-                    Shape {
-                      appearance PBRAppearance {
-                        baseColor 0.16 0.18 0.21
-                        roughness 0.72
-                        metalness 0.32
-                      }
-                      geometry Cylinder {
-                        height 0.52
-                        radius 0.051
-                        subdivision 32
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-            TrackWheel {
-              position 2.3125 0
-              radius 0.051
-              children [ USE MAIN_WHEEL ]
-            }
-          ]
-          contactMaterial "материал движущейся ленты"
-          boundingObject Group {
-            children [
-              Pose {
-                translation 0 0 0.045
-                children [ DEF MAIN_STRAIGHT Box { size 4.625 0.52 0.012 } ]
-              }
-              Pose {
-                translation 0 0 -0.045
-                children [ USE MAIN_STRAIGHT ]
-              }
-              Pose {
-                translation -2.3125 0 0
-                rotation 1 0 0 1.5707963268
-                children [ DEF MAIN_END Cylinder { height 0.52 radius 0.051 subdivision 32 } ]
-              }
-              Pose {
-                translation 2.3125 0 0
-                rotation 1 0 0 1.5707963268
-                children [ USE MAIN_END ]
-              }
-            ]
-          }
-          physics Physics {
-            density -1
-            mass 1
-          }
-          device [
-            LinearMotor {
-              name "belt_main_motor"
-              maxVelocity 2
-            }
-          ]
-          animatedGeometry Shape {
-            appearance PBRAppearance {
-              baseColor 0.10 0.11 0.13
-              roughness 0.92
-              metalness 0
-            }
-            geometry Box { size 0.052 0.52 0.012 }
-          }
-          geometriesCount 195
-        }
-        Transform {
-          translation 0 0 0.1
-          scale 0.001 0.001 0.001
+        TrackWheel {
+          position -2.3125 0
+          radius 0.051
           children [
             Shape {
               appearance PBRAppearance {
-                baseColor 0 0.441306 0.972335
-                roughness 0.42
-                metalness 0.68
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
               }
-              geometry Mesh {
-                url [ "../assets/conveyors/mvp/conv1_less.stl" ]
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 2.3125 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
               }
             }
           ]
         }
       ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.10 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.052 0.52 0.012
+        }
+      }
+      geometriesCount 195
     }
-    Pose {
-      translation 3.975 -5.31 -0.235
-      rotation 0 0 1 -1.5708053072
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
       children [
-        Track {
-          translation -0.28 -0.93 0.685
-          rotation 0 0 1 -1.5707963268
-          name "дорожка start"
-          children [
-            TrackWheel {
-              position -0.612 0
-              radius 0.051
-              children [
-                DEF START_WHEEL Pose {
-                  children [
-                    Shape {
-                      appearance PBRAppearance {
-                        baseColor 0.16 0.18 0.21
-                        roughness 0.72
-                        metalness 0.32
-                      }
-                      geometry Cylinder {
-                        height 0.52
-                        radius 0.051
-                        subdivision 32
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-            TrackWheel {
-              position 0.612 0
-              radius 0.051
-              children [ USE START_WHEEL ]
-            }
-          ]
-          contactMaterial "материал движущейся ленты"
-          boundingObject Group {
-            children [
-              Pose {
-                translation 0 0 0.045
-                children [ DEF START_STRAIGHT Box { size 1.224 0.52 0.012 } ]
-              }
-              Pose {
-                translation 0 0 -0.045
-                children [ USE START_STRAIGHT ]
-              }
-              Pose {
-                translation -0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ DEF START_END Cylinder { height 0.52 radius 0.051 subdivision 32 } ]
-              }
-              Pose {
-                translation 0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ USE START_END ]
-              }
-            ]
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0 0.441306 0.972335
+            roughness 0.42
+            metalness 0.68
           }
-          physics Physics {
-            density -1
-            mass 1
+          geometry Mesh {
+            url [ "../assets/conveyors/mvp/conv1_less.stl" ]
           }
-          device [
-            LinearMotor {
-              name "belt_start_motor"
-              maxVelocity 2
-            }
-          ]
-          animatedGeometry Shape {
-            appearance PBRAppearance {
-              baseColor 0.10 0.11 0.13
-              roughness 0.92
-              metalness 0
-            }
-            geometry Box { size 0.04 0.52 0.012 }
-          }
-          geometriesCount 70
-        }
-        Transform {
-          translation 0 0 0.1
-          scale 0.001 0.001 0.001
-          children [
-            Shape {
-              appearance PBRAppearance {
-                baseColor 0.230152 0.128481 0.954986
-                roughness 0.42
-                metalness 0.68
-              }
-              geometry Mesh {
-                url [ "../assets/conveyors/mvp/conv2_less.stl" ]
-              }
-            }
-          ]
-        }
-      ]
-    }
-    Pose {
-      translation -2.68 -5.37 0
-      rotation 0 0 1 -0.00000530716
-      children [
-        Track {
-          translation 0 0 0.45
-          rotation 0 0 1 1.5707963268
-          name "дорожка B"
-          children [
-            TrackWheel {
-              position -1.092 0
-              radius 0.051
-              children [
-                DEF B_WHEEL Pose {
-                  children [
-                    Shape {
-                      appearance PBRAppearance {
-                        baseColor 0.16 0.18 0.21
-                        roughness 0.72
-                        metalness 0.32
-                      }
-                      geometry Cylinder {
-                        height 0.52
-                        radius 0.051
-                        subdivision 32
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-            TrackWheel {
-              position 1.092 0
-              radius 0.051
-              children [ USE B_WHEEL ]
-            }
-          ]
-          contactMaterial "материал движущейся ленты"
-          boundingObject Group {
-            children [
-              Pose {
-                translation 0 0 0.045
-                children [ DEF B_STRAIGHT Box { size 2.184 0.52 0.012 } ]
-              }
-              Pose {
-                translation 0 0 -0.045
-                children [ USE B_STRAIGHT ]
-              }
-              Pose {
-                translation -1.092 0 0
-                rotation 1 0 0 1.5707963268
-                children [ DEF B_END Cylinder { height 0.52 radius 0.051 subdivision 32 } ]
-              }
-              Pose {
-                translation 1.092 0 0
-                rotation 1 0 0 1.5707963268
-                children [ USE B_END ]
-              }
-            ]
-          }
-          physics Physics {
-            density -1
-            mass 1
-          }
-          device [
-            LinearMotor {
-              name "belt_b_motor"
-              maxVelocity 2
-            }
-          ]
-          animatedGeometry Shape {
-            appearance PBRAppearance {
-              baseColor 0.10 0.11 0.13
-              roughness 0.92
-              metalness 0
-            }
-            geometry Box { size 0.0402 0.52 0.012 }
-          }
-          geometriesCount 117
-        }
-        Transform {
-          translation 0 0 0.1
-          scale 0.001 0.001 0.001
-          children [
-            Shape {
-              appearance PBRAppearance {
-                baseColor 0.335149 0.429374 0.978454
-                roughness 0.42
-                metalness 0.68
-              }
-              geometry Mesh {
-                url [ "../assets/conveyors/mvp/conv3_less.stl" ]
-              }
-            }
-          ]
-        }
-      ]
-    }
-    Pose {
-      translation 1.07001 -3.125 -0.23
-      rotation 0 0 1 -0.00000530716
-      children [
-        Track {
-          translation -0.28 -0.93 0.68
-          rotation 0 0 1 1.5707963268
-          name "дорожка C"
-          children [
-            TrackWheel {
-              position -0.612 0
-              radius 0.051
-              children [
-                DEF C_WHEEL Pose {
-                  children [
-                    Shape {
-                      appearance PBRAppearance {
-                        baseColor 0.16 0.18 0.21
-                        roughness 0.72
-                        metalness 0.32
-                      }
-                      geometry Cylinder {
-                        height 0.74
-                        radius 0.051
-                        subdivision 32
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-            TrackWheel {
-              position 0.612 0
-              radius 0.051
-              children [ USE C_WHEEL ]
-            }
-          ]
-          contactMaterial "материал движущейся ленты"
-          boundingObject Group {
-            children [
-              Pose {
-                translation 0 0 0.045
-                children [ DEF C_STRAIGHT Box { size 1.224 0.74 0.012 } ]
-              }
-              Pose {
-                translation 0 0 -0.045
-                children [ USE C_STRAIGHT ]
-              }
-              Pose {
-                translation -0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ DEF C_END Cylinder { height 0.74 radius 0.051 subdivision 32 } ]
-              }
-              Pose {
-                translation 0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ USE C_END ]
-              }
-            ]
-          }
-          physics Physics {
-            density -1
-            mass 1
-          }
-          device [
-            LinearMotor {
-              name "belt_c_motor"
-              maxVelocity 2
-            }
-          ]
-          animatedGeometry Shape {
-            appearance PBRAppearance {
-              baseColor 0.10 0.11 0.13
-              roughness 0.92
-              metalness 0
-            }
-            geometry Box { size 0.04 0.74 0.012 }
-          }
-          geometriesCount 70
-        }
-        Transform {
-          translation 0 0 0.1
-          scale 0.001 0.001 0.001
-          children [
-            Shape {
-              appearance PBRAppearance {
-                baseColor 0.230152 0.128481 0.954986
-                roughness 0.42
-                metalness 0.68
-              }
-              geometry Mesh {
-                url [ "../assets/conveyors/mvp/conv2_less.stl" ]
-              }
-            }
-          ]
-        }
-      ]
-    }
-    Pose {
-      translation -0.57999 -3.125 -0.23
-      rotation 0 0 1 -0.00000530716
-      children [
-        Track {
-          translation -0.28 -0.93 0.68
-          rotation 0 0 1 1.5707963268
-          name "дорожка D"
-          children [
-            TrackWheel {
-              position -0.612 0
-              radius 0.051
-              children [
-                DEF D_WHEEL Pose {
-                  children [
-                    Shape {
-                      appearance PBRAppearance {
-                        baseColor 0.16 0.18 0.21
-                        roughness 0.72
-                        metalness 0.32
-                      }
-                      geometry Cylinder {
-                        height 0.74
-                        radius 0.051
-                        subdivision 32
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-            TrackWheel {
-              position 0.612 0
-              radius 0.051
-              children [ USE D_WHEEL ]
-            }
-          ]
-          contactMaterial "материал движущейся ленты"
-          boundingObject Group {
-            children [
-              Pose {
-                translation 0 0 0.045
-                children [ DEF D_STRAIGHT Box { size 1.224 0.74 0.012 } ]
-              }
-              Pose {
-                translation 0 0 -0.045
-                children [ USE D_STRAIGHT ]
-              }
-              Pose {
-                translation -0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ DEF D_END Cylinder { height 0.74 radius 0.051 subdivision 32 } ]
-              }
-              Pose {
-                translation 0.612 0 0
-                rotation 1 0 0 1.5707963268
-                children [ USE D_END ]
-              }
-            ]
-          }
-          physics Physics {
-            density -1
-            mass 1
-          }
-          device [
-            LinearMotor {
-              name "belt_d_motor"
-              maxVelocity 2
-            }
-          ]
-          animatedGeometry Shape {
-            appearance PBRAppearance {
-              baseColor 0.10 0.11 0.13
-              roughness 0.92
-              metalness 0
-            }
-            geometry Box { size 0.04 0.74 0.012 }
-          }
-          geometriesCount 70
-        }
-        Transform {
-          translation 0 0 0.1
-          scale 0.001 0.001 0.001
-          children [
-            Shape {
-              appearance PBRAppearance {
-                baseColor 0.230152 0.128481 0.954986
-                roughness 0.42
-                metalness 0.68
-              }
-              geometry Mesh {
-                url [ "../assets/conveyors/mvp/conv2_less.stl" ]
-              }
-            }
-          ]
         }
       ]
     }
   ]
+  name "дорожка main"
+  controller "<none>"
+}
+Robot {
+  translation 3.975 -5.31 -0.235
+  rotation 0 0 1 -1.5708053072
+  children [
+    Track {
+      translation -0.28 -0.93 0.685
+      rotation 0 0 1 -1.5707963268
+      children [
+        TrackWheel {
+          position -0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.10 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.04 0.52 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.230152 0.128481 0.954986
+            roughness 0.42
+            metalness 0.68
+          }
+          geometry Mesh {
+            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+          }
+        }
+      ]
+    }
+  ]
+  name "дорожка start"
+  controller "<none>"
+}
+Robot {
+  translation -2.68 -5.37 0
+  rotation 0 0 1 -0.00000530716
+  children [
+    Track {
+      translation 0 0 0.45
+      rotation 0 0 1 1.5707963268
+      children [
+        TrackWheel {
+          position -1.092 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 1.092 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.52
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.10 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.0402 0.52 0.012
+        }
+      }
+      geometriesCount 117
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.335149 0.429374 0.978454
+            roughness 0.42
+            metalness 0.68
+          }
+          geometry Mesh {
+            url [ "../assets/conveyors/mvp/conv3_less.stl" ]
+          }
+        }
+      ]
+    }
+  ]
+  name "дорожка B"
+  controller "<none>"
+}
+Robot {
+  translation 1.07001 -3.125 -0.23
+  rotation 0 0 1 -0.00000530716
+  children [
+    Track {
+      translation -0.28 -0.93 0.68
+      rotation 0 0 1 1.5707963268
+      children [
+        TrackWheel {
+          position -0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.10 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.04 0.74 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.230152 0.128481 0.954986
+            roughness 0.42
+            metalness 0.68
+          }
+          geometry Mesh {
+            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+          }
+        }
+      ]
+    }
+  ]
+  name "дорожка C"
+  controller "<none>"
+}
+Robot {
+  translation -0.57999 -3.125 -0.23
+  rotation 0 0 1 -0.00000530716
+  children [
+    Track {
+      translation -0.28 -0.93 0.68
+      rotation 0 0 1 1.5707963268
+      children [
+        TrackWheel {
+          position -0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.10 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.04 0.74 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation 0 0 0.1
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.230152 0.128481 0.954986
+            roughness 0.42
+            metalness 0.68
+          }
+          geometry Mesh {
+            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+          }
+        }
+      ]
+    }
+  ]
+  name "дорожка D"
+  controller "<none>"
 }
 Robot {
   translation 0.416 -4.73 0.504
   rotation 0 0 1 0.781593
-  name "лоток C"
-  controller "<none>"
   children [
     HingeJoint {
       jointParameters HingeJointParameters {
         axis 0 0 1
-        anchor 0 0 0
       }
-      device [
-        RotationalMotor {
-          name "hinge_motor"
-          minPosition 0
-          maxPosition 3.1415926536
-          maxVelocity 4
-          maxTorque 60
-          acceleration 20
-        }
-        PositionSensor {
-          name "hinge_sensor"
-        }
-      ]
       endPoint Solid {
         children [
           Shape {
@@ -918,46 +765,26 @@ Robot {
               roughness 0.58
               metalness 0.18
             }
-            geometry DEF TRAY_C_MESH Mesh {
+            geometry Mesh {
               url [ "../assets/conveyors/mvp/covsh_less_m.stl" ]
             }
           }
         ]
         name "подвижная дуга лотка"
-        contactMaterial "материал сортировочного лотка"
-        boundingObject USE TRAY_C_MESH
-        physics Physics {
-          density -1
-          mass 1
-        }
       }
     }
   ]
+  name "лоток C"
+  controller "<none>"
 }
 Robot {
   translation -1.24906 -4.71532 0.504
   rotation 0 0 -1 -0.781595307179586
-  name "лоток D"
-  controller "<none>"
   children [
     HingeJoint {
       jointParameters HingeJointParameters {
         axis 0 0 1
-        anchor 0 0 0
       }
-      device [
-        RotationalMotor {
-          name "hinge_motor"
-          minPosition 0
-          maxPosition 3.1415926536
-          maxVelocity 4
-          maxTorque 60
-          acceleration 20
-        }
-        PositionSensor {
-          name "hinge_sensor"
-        }
-      ]
       endPoint Solid {
         children [
           Shape {
@@ -966,21 +793,17 @@ Robot {
               roughness 0.58
               metalness 0.18
             }
-            geometry DEF TRAY_D_MESH Mesh {
+            geometry Mesh {
               url [ "../assets/conveyors/mvp/covsh_less_m.stl" ]
             }
           }
         ]
         name "подвижная дуга лотка"
-        contactMaterial "материал сортировочного лотка"
-        boundingObject USE TRAY_D_MESH
-        physics Physics {
-          density -1
-          mass 1
-        }
       }
     }
   ]
+  name "лоток D"
+  controller "<none>"
 }
 CollectionBin {
   translation 0.670005 -3.392 0.501
@@ -995,13 +818,9 @@ CollectionBin {
   rotation 0 0 1 3.14159265359
   name "приёмник B"
 }
-# Только камеры и лазер (без Display/Emitter реконструкции — та обвязка не
-# нужна без controller). Позы креплений — умолчания SensorRig.proto.
 Robot {
   translation 3.1 -5.03 0.501
   rotation 0 0 1 3.1415926536
-  name "измерительный портал MVP"
-  controller "<none>"
   children [
     Pose {
       translation 0 -0.45 0.1025333333
@@ -1012,9 +831,6 @@ Robot {
           fieldOfView 0.9713571585
           width 612
           height 512
-          near 0.01
-          exposure 1
-          motionBlur 0
         }
       ]
     }
@@ -1027,9 +843,6 @@ Robot {
           fieldOfView 0.9713571585
           width 612
           height 512
-          near 0.01
-          exposure 1
-          motionBlur 0
         }
       ]
     }
@@ -1042,9 +855,6 @@ Robot {
           fieldOfView 0.9713571585
           width 612
           height 512
-          near 0.01
-          exposure 1
-          motionBlur 0
         }
       ]
     }
@@ -1057,9 +867,6 @@ Robot {
           fieldOfView 0.9713571585
           width 612
           height 512
-          near 0.01
-          exposure 1
-          motionBlur 0
         }
       ]
     }
@@ -1072,9 +879,6 @@ Robot {
           fieldOfView 0.9713571585
           width 612
           height 512
-          near 0.01
-          exposure 1
-          motionBlur 0
         }
       ]
     }
@@ -1091,11 +895,11 @@ Robot {
           near 4.4
           minRange 4.4
           maxRange 5.1
-          type "fixed"
-          projection "cylindrical"
           resolution 0.0001
         }
       ]
     }
   ]
+  name "измерительный портал MVP"
+  controller "<none>"
 }
