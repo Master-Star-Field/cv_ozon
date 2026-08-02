@@ -616,7 +616,7 @@ DEF SPAWNER Robot {
     "--sequence"
     "box_400_400_300"
     "--interval"
-    "0.7"
+    "6"
     "--count"
     "500"
     "--spawn-x"

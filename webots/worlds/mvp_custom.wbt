@@ -616,7 +616,7 @@ DEF SPAWNER Robot {
     "--products-dir"
     "webots/assets/products_custom"
     "--interval"
-    "0.7"
+    "6"
     "--count"
     "500"
     "--spawn-x"

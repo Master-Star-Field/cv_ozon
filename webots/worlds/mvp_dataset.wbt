@@ -616,7 +616,7 @@ DEF SPAWNER Robot {
     "--products-dir"
     "webots/worlds/dataset"
     "--interval"
-    "0.7"
+    "6"
     "--count"
     "500"
     "--spawn-x"
