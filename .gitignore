@@ -20,6 +20,11 @@ out/
 *.prof
 *.trace
 
+# --- Однотоварные миры: генерируются scripts/webots/prepare_assets.py ---
+# 12 файлов по шаблону из каталога товаров; хранить в истории нечего,
+# run.py создаёт их сам при первом запуске без --mvp.
+webots/worlds/conveyor_*.wbt
+
 # --- Локальное состояние Webots ---
 # runtime.ini содержит абсолютный путь к .venv и создаётся configure_python.py.
 webots/controllers/*/runtime.ini

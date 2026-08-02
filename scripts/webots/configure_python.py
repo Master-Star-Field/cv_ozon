@@ -17,10 +17,34 @@ CONTROLLERS = (
 )
 
 
+def venv_python(root: Path = ROOT) -> Path:
+    """Интерпретатор внутри .venv на любой ОС.
+
+    Windows кладёт его в ``.venv/Scripts/python.exe``, POSIX — в
+    ``.venv/bin/python``. Жёсткий ``bin/python`` делал запуск
+    неработоспособным на Windows.
+    """
+    candidates = (
+        root / ".venv" / "bin" / "python",
+        root / ".venv" / "bin" / "python3",
+        root / ".venv" / "Scripts" / "python.exe",
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+def venv_bin(root: Path = ROOT) -> Path:
+    """Каталог исполняемых файлов .venv (bin или Scripts)."""
+    scripts = root / ".venv" / "Scripts"
+    return scripts if scripts.is_dir() else root / ".venv" / "bin"
+
+
 def configure() -> Path:
     # Сохраняем путь внутри .venv. После resolve() Webots мог бы запустить
     # базовый интерпретатор без установленных зависимостей проекта.
-    python = ROOT / ".venv" / "bin" / "python"
+    python = venv_python()
     if not python.exists():
         raise FileNotFoundError(
             f"Не найден {python}. Сначала создайте .venv проекта."

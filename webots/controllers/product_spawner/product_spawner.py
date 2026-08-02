@@ -141,8 +141,13 @@ class ProductSpawner:
         self.catalog: dict | None = None
         self._prepared_cache: dict[Path, dict] = {}
 
-        if self.args.products_dir:
-            products_dir = Path(self.args.products_dir)
+        # Директорию можно задать снаружи, не правя .wbt — так один мир
+        # mvp_custom.wbt годится для ЛЮБОГО датасета (см. run.py --products-dir).
+        products_dir_arg = os.environ.get(
+            "SIMCV_WEBOTS_PRODUCTS_DIR", self.args.products_dir
+        )
+        if products_dir_arg:
+            products_dir = Path(products_dir_arg).expanduser()
             if not products_dir.is_absolute():
                 products_dir = ROOT / products_dir
             self.stl_sequence = sorted(

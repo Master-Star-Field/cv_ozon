@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from configure_python import configure
+from configure_python import configure, venv_bin, venv_python
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,14 +20,29 @@ PRODUCTS = (
 
 
 def find_webots() -> str:
+    """Исполняемый файл Webots: сперва PATH, затем типовые места установки."""
     command = shutil.which("webots")
     if command:
         return command
-    mac = Path("/Applications/Webots.app/Contents/MacOS/webots")
-    if mac.exists():
-        return str(mac)
+    candidates = (
+        # macOS
+        Path("/Applications/Webots.app/Contents/MacOS/webots"),
+        Path.home() / "Applications/Webots.app/Contents/MacOS/webots",
+        # Linux (tarball, apt, snap)
+        Path("/usr/local/webots/webots"),
+        Path("/usr/share/webots/webots"),
+        Path("/snap/bin/webots"),
+        Path.home() / "webots/webots",
+        # Windows
+        Path("C:/Program Files/Webots/msys64/mingw64/bin/webots.exe"),
+        Path("C:/Program Files/Webots/webots.exe"),
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
     raise FileNotFoundError(
-        "Webots не найден. Установите R2025a или добавьте webots в PATH."
+        "Webots не найден. Установите R2025a или добавьте webots в PATH.\n"
+        "Проверенные места:\n  " + "\n  ".join(str(c) for c in candidates)
     )
 
 
@@ -47,6 +62,14 @@ def main(argv=None) -> int:
         type=int,
         default=None,
         help="число товаров при запуске --mvp с --product (по умолчанию 1)",
+    )
+    parser.add_argument(
+        "--products-dir", default=None,
+        help=(
+            "директория с произвольными STL для мира mvp_custom.wbt. "
+            "Путь абсолютный или относительно корня проекта; поиск рекурсивный. "
+            "Габариты, масса и цвет считаются из самих мешей на лету."
+        ),
     )
     parser.add_argument(
         "--interval", type=float, default=None,
@@ -89,7 +112,7 @@ def main(argv=None) -> int:
         world = ROOT / "webots" / "worlds" / f"conveyor_{product}.wbt"
     if not world.exists():
         subprocess.run(
-            [str(ROOT / ".venv" / "bin" / "python"),
+            [str(venv_python()),
              str(ROOT / "scripts" / "webots" / "prepare_assets.py")],
             check=True,
             cwd=ROOT,
@@ -104,7 +127,7 @@ def main(argv=None) -> int:
     command.append(str(world))
     environment = os.environ.copy()
     environment["PATH"] = (
-        str(ROOT / ".venv" / "bin") + os.pathsep + environment.get("PATH", "")
+        str(venv_bin()) + os.pathsep + environment.get("PATH", "")
     )
     environment["PYTHONPATH"] = (
         str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
@@ -123,6 +146,10 @@ def main(argv=None) -> int:
         environment["SIMCV_WEBOTS_SPEED_DIAGNOSTICS"] = "1"
     if args.interval is not None:
         environment["SIMCV_WEBOTS_SPAWN_INTERVAL"] = str(args.interval)
+    if args.products_dir:
+        environment["SIMCV_WEBOTS_PRODUCTS_DIR"] = str(
+            Path(args.products_dir).expanduser()
+        )
     if args.mvp and args.product:
         environment["SIMCV_WEBOTS_SPAWN_SEQUENCE"] = args.product
         environment["SIMCV_WEBOTS_SPAWN_COUNT"] = str(

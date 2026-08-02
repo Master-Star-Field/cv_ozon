@@ -98,7 +98,7 @@ RETURN_SWEEP_MAX_STEP_RAD = math.radians(2.0)
 RETURN_SWEEP_CACHE_STEP_RAD = math.radians(0.25)
 GEOMETRY_EPS_M = 1e-6
 
-# Цвет вывески = цвет соответствующего CollectionBin в мире (0xRRGGBB).
+# Цвет вывески категории на Display лотка (0xRRGGBB).
 LABEL_COLORS = {
     "B": 0x3B7A57,
     "C": 0xB04033,
