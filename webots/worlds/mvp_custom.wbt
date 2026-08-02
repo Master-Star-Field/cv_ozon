@@ -568,7 +568,7 @@ Solid {
       }
     ]
   }
-  name "ролл-кейдж C(1)"
+  name "ролл-кейдж B"
 }
 Solid {
   translation -0.66 -2.92858 -0.143056
@@ -638,7 +638,7 @@ Solid {
       }
     ]
   }
-  name "ролл-кейдж D(1)"
+  name "ролл-кейдж схода с линии"
 }
 DEF RECONSTRUCTION SensorRig {
   translation 3.44 -5.03 0.691
