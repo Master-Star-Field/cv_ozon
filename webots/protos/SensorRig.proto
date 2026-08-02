@@ -51,6 +51,12 @@ PROTO SensorRig [
   field SFVec3f laserTranslation 0.01 0 1.52
   field SFRotation laserRotation 0 1 0 1.5707963268
   field SFInt32 laserHorizontalResolution 3001
+# FOV подобран так, чтобы луч покрывал 558 мм НА ПОЛОТНЕ. Конус сужается к
+  # источнику, и на высоте самого широкого товара (400 мм при высоте 300 мм)
+  # остаётся 446 мм — этого хватает. Расширять FOV нельзя: при 0.4532 покрытие
+  # на полотне становится 699 мм против ленты 520 мм, четверть лучей с каждого
+  # края уходит мимо и возвращает NaN, из-за чего базовый профиль пустой ленты
+  # вырождается в All-NaN (проверено живым прогоном).
   field SFFloat laserFieldOfView 0.3630865969
   field SFFloat laserMinRange 0.92
   field SFFloat laserMaxRange 1.62
