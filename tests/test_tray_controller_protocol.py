@@ -58,6 +58,11 @@ def _event(product_id: str, scan_id: str = "scan-7") -> str:
         "contour_frame": "product_local",
         "contour_m": [[-0.1, -0.05], [0.1, -0.05], [0.0, 0.1]],
         "yaw_rad": 0.0,
+        "scan_ended_s": 1.5,
+        "length_mm": 400.0,
+        "speed_mm_s": 1000.0,
+        "laser_x_m": 2.5,
+        "direction": -1.0,
     })
 
 

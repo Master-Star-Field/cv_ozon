@@ -32,6 +32,11 @@ def test_v2_decision_accepts_only_explicit_product_local_meters():
         "contour_frame": "product_local",
         "contour_m": [[-0.1, -0.05], [0.1, -0.05], [0.0, 0.1]],
         "yaw_rad": 0.2,
+        "scan_ended_s": 1.5,
+        "length_mm": 400.0,
+        "speed_mm_s": 1000.0,
+        "laser_x_m": 2.5,
+        "direction": -1.0,
     }
     parsed = tray_protocol.LaserDecision.from_mapping(event)
     assert parsed.scan_id == "7"

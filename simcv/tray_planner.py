@@ -167,6 +167,7 @@ class SortingNode:
         )
 
 
+
 @dataclass(frozen=True)
 class ProductState:
     """Наблюдаемое состояние товара в плоскости конвейера.
@@ -1039,7 +1040,8 @@ def plan(
     max_steps: int | None = None, dt: float | None = None,
     weights: tuple[float, float, float, float] = (1.0, 50.0, 500.0, 0.05),
     feasibility_tol_m: float = 0.02,
-    n_start: int = 9, n_omega: int = 4, n_end: int = 3,
+    n_start: int = 9, n_omega: int = 8, n_end: int = 3,
+    omega_min_fraction: float = 0.125,
     omega_max: float | None = None,
     approach_time_s: float | None = None,
     current_angle: float | None = None,
@@ -1119,14 +1121,25 @@ def plan(
     if max_steps is None:
         max_steps = int(np.ceil((approach_time_s + sweep_time + TRAVEL_BUFFER_S) / dt))
 
-    # Сетка: ждать от «прямо сейчас» до момента подхода; скорость от той,
-    # что едва успевает пройти остаток хода за время подхода, до максимума
-    # привода; конечный угол — от текущего (не трогать ковш вовсе) до упора.
-    # Прежняя редакция начинала сетку phi_end с половины полного хода, то
-    # есть АЛГОРИТМИЧЕСКИ запрещала малые доводки — это не следовало ни из
-    # геометрии, ни из привода.
+    # Сетка: ждать от «прямо сейчас» до момента подхода; скорость от малой
+    # доли максимума привода до самого максимума; конечный угол — от
+    # текущего (не трогать ковш вовсе) до упора. Прежняя редакция начинала
+    # сетку phi_end с половины полного хода, то есть АЛГОРИТМИЧЕСКИ
+    # запрещала малые доводки — это не следовало ни из геометрии, ни из
+    # привода.
+    #
+    # Нижняя граница omega — доля от omega_max, а НЕ omega_max/n_omega, как
+    # было раньше. В той редакции число узлов задавало и разрешение, и
+    # ДИАПАЗОН: при n_omega=4 сетка начиналась с omega_max/4 = 1.0 рад/с, и
+    # всё, что медленнее, было недостижимо в принципе. Лоток B (ковш 960 мм
+    # против 788 мм у C/D) требует именно медленного взмаха ~0.5–0.7 рад/с:
+    # длинный ковш при 1.0 рад/с даёт слишком большую скорость на конце и
+    # выбрасывает товар за дальний край ветки. Живой прогон показывал
+    # «вынос 371 мм» ровно из-за этого — воспроизводится один в один при
+    # n_omega=4 и исчезает (вынос 0 мм), как только в сетку попадает
+    # 0.5 рад/с. Разрешение теперь меняется независимо от диапазона.
     t_start_grid = np.linspace(0.0, max(approach_time_s, 0.0), n_start)
-    omega_grid = np.linspace(omega_max / n_omega, omega_max, n_omega)
+    omega_grid = np.linspace(omega_max * omega_min_fraction, omega_max, n_omega)
     phi_end_grid = np.linspace(phi0, deploy, n_end)
 
     T, W, E = np.meshgrid(t_start_grid, omega_grid, phi_end_grid, indexing="ij")

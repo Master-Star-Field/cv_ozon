@@ -22,30 +22,38 @@ PROTO SensorRig [
   # Адаптер Python повторный шум к показаниям Webots не добавляет.
   field SFFloat cameraNoise 0
   field SFFloat laserNoise 0.0000294118
-  field SFVec3f camLeftTranslation 0 -0.45 0.1025333333
+  field SFVec3f camLeftTranslation 0.02 -0.44 0.102533
   # Откалиброванные в интерфейсе неперевёрнутые виды. Оптическое направление
   # камеры совпадает с локальной осью +X; повороты вокруг мировой Z направляют
   # камеры в центр измерения и сохраняют мировую +Z верхом изображения.
   field SFRotation camLeftRotation 0 0 1 1.5707963268
   field SFFloat camLeftFieldOfView 0.9713571585
-  field SFVec3f camRightTranslation 0 0.45 0.1025333333
+  field SFVec3f camRightTranslation 0.01 0.42 0.102533
   field SFRotation camRightRotation 0 0 1 -1.5707963268
   field SFFloat camRightFieldOfView 0.9713571585
-  field SFVec3f camTopTranslation 0 0 1
-  field SFRotation camTopRotation 0 1 0 1.5708
+  field SFVec3f camTopTranslation 8.98034e-08 0 1.01
+  field SFRotation camTopRotation 0 -1 0 -1.5708053071795867
   field SFFloat camTopFieldOfView 0.9713571585
-  field SFVec3f camFrontLeftTranslation 0.45 -0.45 0.1025333333
+  field SFVec3f camFrontLeftTranslation 0.534852 -0.435858 0.102533
   field SFRotation camFrontLeftRotation 0 0 1 2.3561944902
   field SFFloat camFrontLeftFieldOfView 0.9713571585
-  field SFVec3f camFrontRightTranslation 0.45 0.45 0.1025333333
+  field SFVec3f camFrontRightTranslation 0.534852 0.407574 0.102533
   field SFRotation camFrontRightRotation 0 0 1 -2.3561944902
   field SFFloat camFrontRightFieldOfView 0.9713571585
-  field SFVec3f laserTranslation 0 0 5
+  # Лазер опущен с 5 м до 1.52 м над лентой (правка в геометрическом
+  # редакторе). fieldOfView/minRange/maxRange пересчитаны под новую высоту,
+  # чтобы веер по-прежнему накрывал ленту 0.52 м с тем же запасом (558 мм
+  # при старых 5 м/6.388°, тот же запас 558 мм при новых 1.52 м/20.803°) —
+  # см. вывод в PR/коммите. minRange/maxRange держат тот же АБСОЛЮТНЫЙ запас
+  # на высоту товара (-0.6 м / +0.1 м от расстояния до ленты), что и раньше,
+  # а не тот же процент: допуск по высоте товара не должен зависеть от того,
+  # на какой высоте висит сам датчик.
+  field SFVec3f laserTranslation 0.01 0 1.52
   field SFRotation laserRotation 0 1 0 1.5707963268
   field SFInt32 laserHorizontalResolution 3001
-  field SFFloat laserFieldOfView 0.1114915092
-  field SFFloat laserMinRange 4.4
-  field SFFloat laserMaxRange 5.1
+  field SFFloat laserFieldOfView 0.3630865969
+  field SFFloat laserMinRange 0.92
+  field SFFloat laserMaxRange 1.62
 ] {
   Robot {
     translation IS translation

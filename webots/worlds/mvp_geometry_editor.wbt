@@ -19,17 +19,7 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/hospital/protos/EmergencyExitSign.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
 EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
-EXTERNPROTO "../protos/CollectionBin.proto"
 IMPORTABLE EXTERNPROTO "../protos/Product.proto"
-# Конвейер и лотки ниже — базовые узлы (Robot/Track/TrackWheel/HingeJoint/
-# Solid), не PROTO-инстансы: тот же подход, что в коммите b5dac59
-# (webots/worlds/mvp_base_nodes.wbt, позже удалён как дубль-мир в 8c76d68,
-# но именно ЭТА структура и нужна для свободной правки). Каждая дорожка и
-# каждый лоток — отдельный Robot верхнего уровня без DEF, без
-# boundingObject/physics/устройств: чисто геометрия и HingeJoint, двигайте и
-# вращайте что угодно мышью, ничего ни с чем не рассинхронизируется, потому
-# что синхронизировать нечего. Числа — актуальные из mvp.wbt /
-# MvpConveyorSystem.proto / MvpSortingTray.proto на сегодня.
 
 WorldInfo {
   title "Редактор геометрии MVP: солиды/джойнты/траки без контроллеров"
@@ -37,8 +27,8 @@ WorldInfo {
   randomSeed 20250729
 }
 Viewpoint {
-  orientation 0.11026805810044489 0.5765078343790265 -0.8096169910904548 1.083571230746922
-  position -8.519184756762696 2.425249738178377 7.682023457475503
+  orientation 0.32336485258895786 -0.4675112997659449 -0.8227200962060417 5.137299107326169
+  position -2.530159950709485 -6.577753664376776 2.150469961810087
 }
 TexturedBackground {
   texture "empty_office"
@@ -65,10 +55,12 @@ Floor {
   }
 }
 Door {
+  hidden translation_5 0.001004439866606338 1.3926932600494268e-06 -6.661338147750939e-16
+  hidden rotation_5 0 0 -1 9.346960482101219e-06
   translation 10.04 -4 3.27
   rotation 0 0 1 3.141592
   name "door(1)"
-  position -0.00044865954324998115
+  position -0.0004580066171397419
   doorAppearance GlossyPaint {
     baseColor 0.16 0.16 0.16
   }
@@ -91,8 +83,10 @@ OilBarrel {
   rotation 0 0 1 -0.340335
 }
 Door {
+  hidden translation_5 0.0010044398666064769 1.392693260104938e-06 -6.661338147750939e-16
+  hidden rotation_5 0 0 -1 9.346960482101219e-06
   translation -10.05 0 0.02
-  position -0.000448659543250464
+  position -0.00045800661714041755
   doorAppearance GlossyPaint {
     baseColor 0.16 0.16 0.16
   }
@@ -138,10 +132,17 @@ WoodenPalletStack {
   palletNumber 20
 }
 LeverValve {
+  hidden translation_1 0 2.0000000230047503e-09 -1.0408340855860843e-16
+  hidden rotation_1 -0.9999999999999999 0 0 1.032382731180714e-07
   translation -7.5791585 3 0.692
   rotation 0 0 1 -1.5708
 }
 LargeValve {
+  hidden position_0_0 -15.70796314589416
+  hidden translation_1 1.3877787807814457e-17 -9.41892003858259e-09 -4.669875597329565e-15
+  hidden rotation_1 1 0 0 9.915712332495627e-07
+  hidden linearVelocity_1 -1.398479070535414e-12 1.7763801595626453e-13 -6.441670369991758e-14
+  hidden angularVelocity_1 -4.066500172246399e-15 -1.107331760512594e-09 5.816844625345781e-14
   translation -5.7149744 2.9726835 0.706
   rotation 0 0 1 -1.5708
 }
@@ -185,6 +186,11 @@ PipeSection {
   height 0.8
 }
 SmallValve {
+  hidden position_0_0 -15.705999999134749
+  hidden translation_1 0.005999999999999998 2.158520934443558e-11 -0.0204
+  hidden rotation_1 1 0 0 3.141629402116495
+  hidden linearVelocity_1 -4.1305011594378594e-15 4.3218650539435167e-20 -4.2014874992399434e-14
+  hidden angularVelocity_1 -1.468217720530289e-17 -1.1620922002426275e-12 -7.482791935829065e-14
   translation -4.8638332 3 0.707
   rotation 0 0 1 -1.5708
 }
@@ -213,6 +219,10 @@ Cabinet {
   ]
 }
 Cabinet {
+  hidden translation_7 -4.977841849046711e-07 -2.4907853557465387e-13 0
+  hidden rotation_7 0 0 1 1.0009321942178513e-06
+  hidden translation_11 -4.977841848366354e-07 2.4907853557465387e-13 0
+  hidden rotation_11 0 0 -1 1.0009321942178513e-06
   translation 1.49 3.84 0
   rotation 0 0 1 -1.5707963267948966
   columnsWidths [
@@ -365,11 +375,11 @@ StraightStairs {
   ]
 }
 Robot {
-  translation 0.00000512861 -5.03 0
+  translation 0 -5 0
   rotation 0 0 1 1.5707953072
   children [
     Track {
-      translation 0 0 0.45
+      translation -0.02 -1.02068e-13 0.65
       rotation 0 0 1 1.5707963268
       children [
         TrackWheel {
@@ -411,7 +421,7 @@ Robot {
       ]
       animatedGeometry Shape {
         appearance PBRAppearance {
-          baseColor 0.10 0.11 0.13
+          baseColor 0.1 0.11 0.13
           roughness 0.92
           metalness 0
         }
@@ -419,10 +429,10 @@ Robot {
           size 0.052 0.52 0.012
         }
       }
-      geometriesCount 195
+      geometriesCount 250
     }
     Transform {
-      translation 0 0 0.1
+      translation -0.02 0 0.3
       scale 0.001 0.001 0.001
       children [
         Shape {
@@ -432,7 +442,9 @@ Robot {
             metalness 0.68
           }
           geometry Mesh {
-            url [ "../assets/conveyors/mvp/conv1_less.stl" ]
+            url [
+              "../assets/conveyors/mvp/main_conv-2-less.stl"
+            ]
           }
         }
       ]
@@ -442,15 +454,15 @@ Robot {
   controller "<none>"
 }
 Robot {
-  translation 3.975 -5.31 -0.235
-  rotation 0 0 1 -1.5708053072
+  translation 3.45 -5.04 0
+  rotation 0 0 1 1.5708
   children [
     Track {
-      translation -0.28 -0.93 0.685
+      translation 0.02 0.23 0.645
       rotation 0 0 1 -1.5707963268
       children [
         TrackWheel {
-          position -0.612 0
+          position -0.78 0
           radius 0.051
           children [
             Shape {
@@ -468,7 +480,7 @@ Robot {
           ]
         }
         TrackWheel {
-          position 0.612 0
+          position 0.78 0
           radius 0.051
           children [
             Shape {
@@ -488,7 +500,7 @@ Robot {
       ]
       animatedGeometry Shape {
         appearance PBRAppearance {
-          baseColor 0.10 0.11 0.13
+          baseColor 0.1 0.11 0.13
           roughness 0.92
           metalness 0
         }
@@ -496,10 +508,10 @@ Robot {
           size 0.04 0.52 0.012
         }
       }
-      geometriesCount 70
+      geometriesCount 200
     }
     Transform {
-      translation 0 0 0.1
+      translation -0.64 0.23 0.1
       scale 0.001 0.001 0.001
       children [
         Shape {
@@ -509,7 +521,9 @@ Robot {
             metalness 0.68
           }
           geometry Mesh {
-            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+            url [
+              "../assets/conveyors/mvp/conv_A_with_profiles.stl"
+            ]
           }
         }
       ]
@@ -519,11 +533,11 @@ Robot {
   controller "<none>"
 }
 Robot {
-  translation -2.68 -5.37 0
-  rotation 0 0 1 -0.00000530716
+  translation -9.34 -7.84 0.02
+  rotation 0 0 1 -5.30716e-06
   children [
     Track {
-      translation 0 0 0.45
+      translation 0.02 -0.01 0.62
       rotation 0 0 1 1.5707963268
       children [
         TrackWheel {
@@ -565,7 +579,7 @@ Robot {
       ]
       animatedGeometry Shape {
         appearance PBRAppearance {
-          baseColor 0.10 0.11 0.13
+          baseColor 0.1 0.11 0.13
           roughness 0.92
           metalness 0
         }
@@ -576,7 +590,7 @@ Robot {
       geometriesCount 117
     }
     Transform {
-      translation 0 0 0.1
+      translation 0.02 -0.01 0.1
       scale 0.001 0.001 0.001
       children [
         Shape {
@@ -586,21 +600,23 @@ Robot {
             metalness 0.68
           }
           geometry Mesh {
-            url [ "../assets/conveyors/mvp/conv3_less.stl" ]
+            url [
+              "../assets/conveyors/mvp/mean_conv-2-less.stl"
+            ]
           }
         }
       ]
     }
   ]
-  name "дорожка B"
+  name "дорожка B (архив)"
   controller "<none>"
 }
 Robot {
-  translation 1.07001 -3.125 -0.23
-  rotation 0 0 1 -0.00000530716
+  translation 1.07001 -3.135 0
+  rotation 0 0 1 -5.30716e-06
   children [
     Track {
-      translation -0.28 -0.93 0.68
+      translation -0.36 -0.91 0.64
       rotation 0 0 1 1.5707963268
       children [
         TrackWheel {
@@ -642,7 +658,7 @@ Robot {
       ]
       animatedGeometry Shape {
         appearance PBRAppearance {
-          baseColor 0.10 0.11 0.13
+          baseColor 0.1 0.11 0.13
           roughness 0.92
           metalness 0
         }
@@ -653,7 +669,7 @@ Robot {
       geometriesCount 70
     }
     Transform {
-      translation 0 0 0.1
+      translation -0.36 -0.91 0.3
       scale 0.001 0.001 0.001
       children [
         Shape {
@@ -663,7 +679,9 @@ Robot {
             metalness 0.68
           }
           geometry Mesh {
-            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+            url [
+              "../assets/conveyors/mvp/small_conv-2-less.stl"
+            ]
           }
         }
       ]
@@ -673,11 +691,11 @@ Robot {
   controller "<none>"
 }
 Robot {
-  translation -0.57999 -3.125 -0.23
-  rotation 0 0 1 -0.00000530716
+  translation -0.30999 -3.135 0
+  rotation 0 0 1 -5.30716e-06
   children [
     Track {
-      translation -0.28 -0.93 0.68
+      translation -0.36 -0.91 0.64
       rotation 0 0 1 1.5707963268
       children [
         TrackWheel {
@@ -719,7 +737,7 @@ Robot {
       ]
       animatedGeometry Shape {
         appearance PBRAppearance {
-          baseColor 0.10 0.11 0.13
+          baseColor 0.1 0.11 0.13
           roughness 0.92
           metalness 0
         }
@@ -730,7 +748,7 @@ Robot {
       geometriesCount 70
     }
     Transform {
-      translation 0 0 0.1
+      translation -0.36 -0.91 0.3
       scale 0.001 0.001 0.001
       children [
         Shape {
@@ -740,7 +758,9 @@ Robot {
             metalness 0.68
           }
           geometry Mesh {
-            url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+            url [
+              "../assets/conveyors/mvp/small_conv-2-less.stl"
+            ]
           }
         }
       ]
@@ -750,24 +770,112 @@ Robot {
   controller "<none>"
 }
 Robot {
-  translation 0.416 -4.73 0.504
-  rotation 0 0 1 0.781593
+  translation -1.16999 -5.115 0.01
+  rotation 9.589734506324448e-09 0.003613881698203786 0.9999934699082146 -5.307179586466759e-06
+  children [
+    Track {
+      translation -0.36 -0.91 0.64
+      rotation 0 0 1 1.5707963268
+      children [
+        TrackWheel {
+          position -0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+        TrackWheel {
+          position 0.612 0
+          radius 0.051
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.16 0.18 0.21
+                roughness 0.72
+                metalness 0.32
+              }
+              geometry Cylinder {
+                height 0.74
+                radius 0.051
+                subdivision 32
+              }
+            }
+          ]
+        }
+      ]
+      animatedGeometry Shape {
+        appearance PBRAppearance {
+          baseColor 0.1 0.11 0.13
+          roughness 0.92
+          metalness 0
+        }
+        geometry Box {
+          size 0.04 0.74 0.012
+        }
+      }
+      geometriesCount 70
+    }
+    Transform {
+      translation -0.36 -0.91 0.3
+      scale 0.001 0.001 0.001
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.230152 0.128481 0.954986
+            roughness 0.42
+            metalness 0.68
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/small_conv-2-less.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "дорожка B"
+  controller "<none>"
+}
+Robot {
+  translation 0.412253 -4.73475 0.504
+  rotation 0 0 1 0.785399
   children [
     HingeJoint {
       jointParameters HingeJointParameters {
         axis 0 0 1
       }
       endPoint Solid {
+        translation -0.113137 0.226274 0.3
+        rotation 0.9238797538373207 0.38268289803624644 2.6722392879965383e-07 3.14159
         children [
-          Shape {
-            appearance PBRAppearance {
-              baseColor 1 0.0946212 0.184497
-              roughness 0.58
-              metalness 0.18
-            }
-            geometry Mesh {
-              url [ "../assets/conveyors/mvp/covsh_less_m.stl" ]
-            }
+          Transform {
+            scale 0.001 0.001 0.001
+            children [
+              Shape {
+                appearance PBRAppearance {
+                  baseColor 1 0.0946212 0.184497
+                  roughness 0.58
+                  metalness 0.18
+                }
+                geometry Mesh {
+                  url [
+                    "../assets/conveyors/mvp/covsh_500mm.stl"
+                  ]
+                }
+              }
+            ]
           }
         ]
         name "подвижная дуга лотка"
@@ -778,24 +886,33 @@ Robot {
   controller "<none>"
 }
 Robot {
-  translation -1.24906 -4.71532 0.504
-  rotation 0 0 -1 -0.781595307179586
+  translation -0.986798 -4.73475 0.504
+  rotation 0 0 1 0.785399
   children [
     HingeJoint {
       jointParameters HingeJointParameters {
         axis 0 0 1
       }
       endPoint Solid {
+        translation -0.113137 0.226274 0.3
+        rotation 0.9238797538373207 0.38268289803624644 2.6722392879965383e-07 3.14159
         children [
-          Shape {
-            appearance PBRAppearance {
-              baseColor 0.475959 0.969894 0
-              roughness 0.58
-              metalness 0.18
-            }
-            geometry Mesh {
-              url [ "../assets/conveyors/mvp/covsh_less_m.stl" ]
-            }
+          Transform {
+            scale 0.001 0.001 0.001
+            children [
+              Shape {
+                appearance PBRAppearance {
+                  baseColor 0.52369 0.930465 0.275029
+                  roughness 0.58
+                  metalness 0.18
+                }
+                geometry Mesh {
+                  url [
+                    "../assets/conveyors/mvp/covsh_500mm.stl"
+                  ]
+                }
+              }
+            ]
           }
         ]
         name "подвижная дуга лотка"
@@ -805,25 +922,49 @@ Robot {
   name "лоток D"
   controller "<none>"
 }
-CollectionBin {
-  translation 0.670005 -3.392 0.501
-  name "приёмник C"
-}
-CollectionBin {
-  translation -0.739995 -3.392 0.501
-  name "приёмник D"
-}
-CollectionBin {
-  translation -2.68 -6.513 0.501
-  rotation 0 0 1 3.14159265359
-  name "приёмник B"
+Robot {
+  translation -1.77786 -5.32565 1.0181
+  rotation -0.9238821680264003 0.3826770695974581 -2.6722204859965966e-06 3.141575307179586
+  children [
+    HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+      }
+      endPoint Solid {
+        translation -0.113137 0.226274 0.3
+        rotation 0.9238797538373207 0.38268289803624644 2.6722392879965383e-07 3.14159
+        children [
+          Transform {
+            scale 0.001 0.001 0.001
+            children [
+              Shape {
+                appearance PBRAppearance {
+                  baseColor 0.917403 0 0.875059
+                  roughness 0.58
+                  metalness 0.18
+                }
+                geometry Mesh {
+                  url [
+                    "/Users/kamiliskhakov/VS Code Project/cv_ozon/webots/assets/conveyors/mvp/covsh_700m.stl"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+        name "подвижная дуга лотка"
+      }
+    }
+  ]
+  name "лоток B"
+  controller "<none>"
 }
 Robot {
-  translation 3.1 -5.03 0.501
+  translation 3.44 -5.03 0.691
   rotation 0 0 1 3.1415926536
   children [
     Pose {
-      translation 0 -0.45 0.1025333333
+      translation 0.02 -0.44 0.102533
       rotation 0 0 1 1.5707963268
       children [
         Camera {
@@ -835,7 +976,7 @@ Robot {
       ]
     }
     Pose {
-      translation 0 0.45 0.1025333333
+      translation 0.01 0.42 0.102533
       rotation 0 0 1 -1.5707963268
       children [
         Camera {
@@ -847,8 +988,8 @@ Robot {
       ]
     }
     Pose {
-      translation 0 0 1
-      rotation 0 1 0 1.5708
+      translation 8.98034e-08 0 1.01
+      rotation 0 -1 0 -1.5708053071795867
       children [
         Camera {
           name "cam_top"
@@ -859,7 +1000,7 @@ Robot {
       ]
     }
     Pose {
-      translation 0.45 -0.45 0.1025333333
+      translation 0.534852 -0.435858 0.102533
       rotation 0 0 1 2.3561944902
       children [
         Camera {
@@ -871,7 +1012,7 @@ Robot {
       ]
     }
     Pose {
-      translation 0.45 0.45 0.1025333333
+      translation 0.534852 0.407574 0.102533
       rotation 0 0 1 -2.3561944902
       children [
         Camera {
@@ -883,7 +1024,7 @@ Robot {
       ]
     }
     Pose {
-      translation 0 0 5
+      translation 0.01 0 1.52
       rotation 0 1 0 1.5707963268
       children [
         Lidar {
@@ -902,4 +1043,96 @@ Robot {
   ]
   name "измерительный портал MVP"
   controller "<none>"
+}
+Solid {
+  translation 0.72 -2.87858 -0.0230473
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.06 0.09 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж C"
+}
+Solid {
+  translation -1.55003 -7.06858 -0.0231104
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.06 0.09 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж C(1)"
+}
+Solid {
+  translation -0.66 -2.92858 -0.143056
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.01 0.21 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж D"
+}
+Solid {
+  translation -2.8 -4.99858 -0.143062
+  rotation 1.229839619406811e-06 0.707102781175937 0.7071107811734613 3.14158
+  children [
+    Transform {
+      translation 0.01 0.21 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж D(1)"
 }

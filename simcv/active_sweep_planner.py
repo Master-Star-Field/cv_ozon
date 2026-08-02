@@ -873,3 +873,117 @@ class ActiveSweepPlanner:
     # active-sweep режимом одинаково. Второй независимый источник этого же
     # критерия — ровно тот класс ошибок (два места для одной величины),
     # который в этом проекте уже стоил рассинхронизации geometry/controllerArgs.
+
+def release_angle(
+    node: tp.SortingNode,
+    product: tp.ProductState,
+    *,
+    cock_angle: float,
+    omega: float,
+    t_start: float = 0.0,
+    approach_time_s: float = 0.0,
+    n_samples: int = 48,
+) -> float | None:
+    """Минимальный угол броска, при котором товар УЖЕ забран ветвью.
+
+    ``deploy_angle`` (полный полукруг) — это предел хода механизма, а не
+    требование задачи: товар покидает главную ленту раньше, и всё, что
+    крутится после, — чистая потеря такта. Здесь ищется наименьший
+    ``phi_end``, для которого прогон всё ещё даёт ``on_target``.
+
+    Критерий не изобретается заново: используется тот же ``tp.rollout``,
+    что и в основном планировщике, а он завершает кандидата ровно по
+    событию «весь контур товара побывал внутри safe-зоны ветви». Поэтому
+    найденный угол — это угол ПО ТОМУ ЖЕ определению успеха, которым
+    меряется весь остальной контур, а не отдельная эвристика.
+
+    ``None`` — товар не забирается ни при каком угле в пределах хода: это
+    диагноз геометрии, и уменьшать нечего.
+    """
+    lo, hi = float(cock_angle), float(node.angle_limits[1])
+    if hi <= lo:
+        return None
+    candidates = np.linspace(lo, hi, max(2, int(n_samples)))
+    # Горизонт прогона задаём явно, ТОЙ ЖЕ формулой, что plan(): дефолтный
+    # MAX_ROLLOUT_STEPS рассчитан на типовой подход и обрывает кандидата
+    # раньше, чем лента донесёт товар внутрь safe-зоны — тогда on_target
+    # ложно пуст для ВСЕХ углов, и минимум «не находится».
+    sweep_s = tp.actuator_motion_time(node, current_angle=lo, target_angle=hi)
+    steps = int(np.ceil(
+        (float(approach_time_s) + float(t_start) + sweep_s + tp.TRAVEL_BUFFER_S)
+        / tp.ROLLOUT_DT
+    ))
+    _, _, on_target, _, _ = tp.rollout(
+        node, product,
+        t_start=np.full(candidates.shape, float(t_start)),
+        omega=np.full(candidates.shape, float(omega)),
+        phi_end=candidates,
+        phi0=lo,
+        max_steps=max(steps, 2), dt=tp.ROLLOUT_DT,
+    )
+    hits = np.flatnonzero(np.asarray(on_target, dtype=bool))
+    if hits.size == 0:
+        return None
+    return float(candidates[hits[0]])
+
+
+def ready_angle(node: tp.SortingNode) -> float:
+    """Угол готовности к следующему товару.
+
+    Это ``first_favorable_hinge_angle``, а НЕ «первый угол, свободный от
+    коридора ленты». Разница принципиальная и стоила отдельной проверки:
+    свободных от коридора углов у этой геометрии два диапазона (примерно
+    0–35° и 85–165°), и верхний из них лежит УЖЕ ЗА лентой. Лопатка,
+    оставленная там, коридор действительно не загораживает — и ровно
+    поэтому следующий товар проезжает мимо неё нетронутым. Готовность
+    означает «отсюда бросок ещё доставляет товар», а это и есть
+    благоприятный угол.
+
+    Возврат в ``rest`` при этом не нужен: ``rest -> deploy -> rest`` стоит
+    1.97 с против 0.54 с у ``cock -> phi_release -> cock`` на той же
+    механике — почти весь резерв такта лежит здесь, а не в приводе.
+    """
+    return float(first_favorable_hinge_angle(node))
+
+
+def cycle_deadline_s(
+    node: tp.SortingNode,
+    *,
+    gap_edge_to_edge_m: float,
+    belt_speed_m_s: float,
+    phi_ready: float,
+    phi_release: float,
+) -> float:
+    """Геометрический запас на ПОЛНЫЙ такт ``phi_ready -> phi_release -> phi_ready``.
+
+    Отличие от ``geometric_cycle_deadline_s`` только в том, какие углы
+    подставлены: там исторически меряли участок ``cock -> deploy``, то есть
+    половину цикла и по завышенному верхнему углу. Готовность к следующему
+    товару определяется полным кругом, поэтому и заметаемый след надо
+    считать на ``[phi_ready, phi_release]``.
+    """
+    return geometric_cycle_deadline_s(
+        node,
+        gap_edge_to_edge_m=gap_edge_to_edge_m,
+        belt_speed_m_s=belt_speed_m_s,
+        angle_lo=min(phi_ready, phi_release),
+        angle_hi=max(phi_ready, phi_release),
+    )
+
+
+def cycle_actuator_time_s(
+    node: tp.SortingNode, *, phi_ready: float, phi_release: float,
+) -> float:
+    """Время привода на ``phi_ready -> phi_release -> phi_ready``.
+
+    Именно эта величина, а не ``cock -> deploy``, сравнивается с
+    ``cycle_deadline_s``: такт закрыт только когда лопатка вернулась в
+    положение готовности.
+    """
+    out = tp.actuator_motion_time(
+        node, current_angle=float(phi_ready), target_angle=float(phi_release),
+    )
+    back = tp.actuator_motion_time(
+        node, current_angle=float(phi_release), target_angle=float(phi_ready),
+    )
+    return float(out) + float(back)

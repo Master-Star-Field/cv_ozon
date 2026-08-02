@@ -2,25 +2,35 @@
 
 EXTERNPROTO "MvpTrack.proto"
 
-# Переносимая геометрия пяти конвейеров MVP: исходные STL-корпуса и
+# Переносимая геометрия конвейеров MVP: исходные STL-корпуса и
 # соответствующие им дорожки Track. Контроллеры, рабочая скорость,
 # сортировочные лопатки и логика запуска задаются содержащим миром.
+#
+# "B" — дорожка ветки категории B (как C/D), а не старый возвратный ход
+# конвейерной петли (motorName/DEF "belt_b_motor"/CONV_B унаследованы от
+# него же — переиспользованы, а не переименованы, т.к. ничего в customData/
+# CV-коде не завязано на семантику имени). Старая петля архивирована в
+# геометрическом редакторе (webots/worlds/mvp_geometry_editor.wbt, "дорожка
+# B (архив)") и выведена из состава этого PROTO — physical loop-возврат по
+# факту не участвовал ни в одном реальном пути товара (см. удаление
+# --rescue-legacy-loop из product_spawner.py), только ветки C/D/B получают
+# товар после сортировки.
 
 PROTO MvpConveyorSystem [
   field SFVec3f    translation       0 0 0
   field SFRotation rotation          0 0 1 0
   field SFFloat    beltWidth         0.52
   field SFFloat    branchBeltWidth   0.74
-  field SFVec3f    mainTranslation   0.00000512861 -5.03 0
+  field SFVec3f    mainTranslation   0 -5 0
   field SFRotation mainRotation      0 0 1 1.5707953072
-  field SFVec3f    startTranslation  3.975 -5.31 -0.235
-  field SFRotation startRotation     0 0 1 -1.5708053072
-  field SFVec3f    bTranslation      -2.68 -5.37 0
-  field SFRotation bRotation         0 0 1 -0.00000530716
-  field SFVec3f    cTranslation      1.07001 -3.125 -0.23
-  field SFRotation cRotation         0 0 1 -0.00000530716
-  field SFVec3f    dTranslation      -0.57999 -3.125 -0.23
-  field SFRotation dRotation         0 0 1 -0.00000530716
+  field SFVec3f    startTranslation  3.45 -5.04 0
+  field SFRotation startRotation     0 0 1 1.5708
+  field SFVec3f    bTranslation      -1.16999 -5.115 0.01
+  field SFRotation bRotation         9.589734506324448e-09 0.003613881698203786 0.9999934699082146 -5.307179586466759e-06
+  field SFVec3f    cTranslation      1.07001 -3.135 0
+  field SFRotation cRotation         0 0 1 -5.30716e-06
+  field SFVec3f    dTranslation      -0.30999 -3.135 0
+  field SFRotation dRotation         0 0 1 -5.30716e-06
 ] {
   Pose {
     translation IS translation
@@ -31,7 +41,7 @@ PROTO MvpConveyorSystem [
         rotation IS mainRotation
         children [
           DEF CONV_MAIN MvpTrack {
-            translation 0 0 0.45
+            translation -0.02 -1.02068e-13 0.65
             # Локальная +X дорожки направлена по мировой -X.
             rotation 0 0 1 1.5707963268
             name "дорожка main"
@@ -40,10 +50,10 @@ PROTO MvpConveyorSystem [
             wheelRadius 0.051
             width IS beltWidth
             treadLength 0.052
-            geometriesCount 195
+            geometriesCount 250
           }
           Transform {
-            translation 0 0 0.1
+            translation -0.02 0 0.3
             scale 0.001 0.001 0.001
             children [
               Shape {
@@ -53,7 +63,7 @@ PROTO MvpConveyorSystem [
                   metalness 0.68
                 }
                 geometry Mesh {
-                  url [ "../assets/conveyors/mvp/conv1_less.stl" ]
+                  url [ "../assets/conveyors/mvp/main_conv-2-less.stl" ]
                 }
               }
             ]
@@ -65,21 +75,18 @@ PROTO MvpConveyorSystem [
         rotation IS startRotation
         children [
           DEF CONV_START MvpTrack {
-            # Подъём только полотна на 5 мм выравнивает верх с main,
-            # не перемещая корпус и не создавая пересечения рам.
-            translation -0.28 -0.93 0.685
-            # Локальная +X дорожки направлена по мировой -X.
+            translation 0.02 0.23 0.645
             rotation 0 0 1 -1.5707963268
             name "дорожка start"
             motorName "belt_start_motor"
-            halfWheelDistance 0.612
+            halfWheelDistance 0.78
             wheelRadius 0.051
             width IS beltWidth
             treadLength 0.04
-            geometriesCount 70
+            geometriesCount 200
           }
           Transform {
-            translation 0 0 0.1
+            translation -0.64 0.23 0.1
             scale 0.001 0.001 0.001
             children [
               Shape {
@@ -89,7 +96,7 @@ PROTO MvpConveyorSystem [
                   metalness 0.68
                 }
                 geometry Mesh {
-                  url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+                  url [ "../assets/conveyors/mvp/conv_A_with_profiles.stl" ]
                 }
               }
             ]
@@ -101,29 +108,28 @@ PROTO MvpConveyorSystem [
         rotation IS bRotation
         children [
           DEF CONV_B MvpTrack {
-            translation 0 0 0.45
-            # Локальная +X ветви B направлена по мировой +Y.
+            translation -0.36 -0.91 0.64
             rotation 0 0 1 1.5707963268
             name "дорожка B"
             motorName "belt_b_motor"
-            halfWheelDistance 1.092
+            halfWheelDistance 0.612
             wheelRadius 0.051
-            width IS beltWidth
-            treadLength 0.0402
-            geometriesCount 117
+            width IS branchBeltWidth
+            treadLength 0.04
+            geometriesCount 70
           }
           Transform {
-            translation 0 0 0.1
+            translation -0.36 -0.91 0.3
             scale 0.001 0.001 0.001
             children [
               Shape {
                 appearance PBRAppearance {
-                  baseColor 0.335149 0.429374 0.978454
+                  baseColor 0.230152 0.128481 0.954986
                   roughness 0.42
                   metalness 0.68
                 }
                 geometry Mesh {
-                  url [ "../assets/conveyors/mvp/conv3_less.stl" ]
+                  url [ "../assets/conveyors/mvp/small_conv-2-less.stl" ]
                 }
               }
             ]
@@ -135,7 +141,7 @@ PROTO MvpConveyorSystem [
         rotation IS cRotation
         children [
           DEF CONV_C MvpTrack {
-            translation -0.28 -0.93 0.68
+            translation -0.36 -0.91 0.64
             # Ветвь C уводит товар по мировой +Y.
             rotation 0 0 1 1.5707963268
             name "дорожка C"
@@ -147,7 +153,7 @@ PROTO MvpConveyorSystem [
             geometriesCount 70
           }
           Transform {
-            translation 0 0 0.1
+            translation -0.36 -0.91 0.3
             scale 0.001 0.001 0.001
             children [
               Shape {
@@ -157,7 +163,7 @@ PROTO MvpConveyorSystem [
                   metalness 0.68
                 }
                 geometry Mesh {
-                  url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+                  url [ "../assets/conveyors/mvp/small_conv-2-less.stl" ]
                 }
               }
             ]
@@ -169,7 +175,7 @@ PROTO MvpConveyorSystem [
         rotation IS dRotation
         children [
           DEF CONV_D MvpTrack {
-            translation -0.28 -0.93 0.68
+            translation -0.36 -0.91 0.64
             # Ветвь D уводит товар по мировой +Y.
             rotation 0 0 1 1.5707963268
             name "дорожка D"
@@ -181,7 +187,7 @@ PROTO MvpConveyorSystem [
             geometriesCount 70
           }
           Transform {
-            translation 0 0 0.1
+            translation -0.36 -0.91 0.3
             scale 0.001 0.001 0.001
             children [
               Shape {
@@ -191,14 +197,13 @@ PROTO MvpConveyorSystem [
                   metalness 0.68
                 }
                 geometry Mesh {
-                  url [ "../assets/conveyors/mvp/conv2_less.stl" ]
+                  url [ "../assets/conveyors/mvp/small_conv-2-less.stl" ]
                 }
               }
             ]
           }
         ]
       }
-
     ]
   }
 }

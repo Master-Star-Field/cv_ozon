@@ -22,7 +22,6 @@ EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/project
 EXTERNPROTO "../protos/MvpConveyorSystem.proto"
 EXTERNPROTO "../protos/MvpSortingTray.proto"
 EXTERNPROTO "../protos/SensorRig.proto"
-EXTERNPROTO "../protos/CollectionBin.proto"
 IMPORTABLE EXTERNPROTO "../protos/Product.proto"
 
 WorldInfo {
@@ -51,8 +50,8 @@ WorldInfo {
   ]
 }
 Viewpoint {
-  orientation 0.11026805810044489 0.5765078343790265 -0.8096169910904548 1.083571230746922
-  position -8.519184756762696 2.425249738178377 7.682023457475503
+  orientation 0.008007231551939852 0.5713853298820097 -0.8206428510859645 0.8424034555389104
+  position -3.5437178116909753 -4.012750031056447 2.016900774685817
 }
 TexturedBackground {
   texture "empty_office"
@@ -391,29 +390,14 @@ DEF CONVEYOR_SYSTEM Robot {
     "1"
     "--reverse-motor"
     "belt_b_motor"
+    "--reverse-motor"
+    "belt_start_motor"
   ]
-  customData "{\"geometry_version\":1,\"speed_m_s\":1.0,\"belt_width_m\":0.52,\"branch_belt_width_m\":0.74,\"transport_direction\":-1,\"belts\":[{\"id\":\"main\",\"def\":\"CONV_MAIN\",\"footprint_local\":[[-2.3635,-0.26],[2.3635,-0.26],[2.3635,0.26],[-2.3635,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-2.3635,0.0],[2.3635,0.0]]},{\"id\":\"start\",\"def\":\"CONV_START\",\"footprint_local\":[[-0.663,-0.26],[0.663,-0.26],[0.663,0.26],[-0.663,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"B\",\"def\":\"CONV_B\",\"footprint_local\":[[-1.143,-0.26],[1.143,-0.26],[1.143,0.26],[-1.143,0.26]],\"velocity_local_m_s\":[-1.0,0.0],\"centerline_local\":[[-1.143,0.0],[1.143,0.0]]},{\"id\":\"C\",\"def\":\"CONV_C\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"D\",\"def\":\"CONV_D\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]}]}"
+  customData "{\"geometry_version\":1,\"speed_m_s\":1.0,\"belt_width_m\":0.52,\"branch_belt_width_m\":0.74,\"transport_direction\":-1,\"belts\":[{\"id\":\"main\",\"def\":\"CONV_MAIN\",\"footprint_local\":[[-2.3635,-0.26],[2.3635,-0.26],[2.3635,0.26],[-2.3635,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-2.3635,0.0],[2.3635,0.0]]},{\"id\":\"start\",\"def\":\"CONV_START\",\"footprint_local\":[[-0.831,-0.26],[0.831,-0.26],[0.831,0.26],[-0.831,0.26]],\"velocity_local_m_s\":[-1.0,0.0],\"centerline_local\":[[-0.831,0.0],[0.831,0.0]]},{\"id\":\"B\",\"def\":\"CONV_B\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[-1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"C\",\"def\":\"CONV_C\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"D\",\"def\":\"CONV_D\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]}]}"
   supervisor TRUE
 }
-# ЭКСПЕРИМЕНТ: рабочий орган временно возвращён с плоской лопатки (Box) на
-# исходный STL-серп covsh_less_m.stl — проверка гипотезы, что зачерпывающая
-# форма (не только толкающая) переносит товары, которые плоская лопатка не
-# дотягивала через 52-мм зазор main/ветка (docs/tray_activation_algorithm.md).
-#
-# branchBeltWidth 1.0 -> 0.74, ось и поворот лотков — финальные координаты,
-# подобранные и сохранённые из живого Webots (Scene Tree), не поиском по
-# сетке офлайн. Проверено пересечением точных полигонов (Shapely):
-# overlap с главной лентой и со своей веткой в покое у ОБОИХ лотков
-# практически нулевой (<0.0001 м² при площади лотка 0.0067 м²). Живой тест
-# на коробке 500x500x375 (honest-масштабированный STL, не просто изменённый
-# collisionSize) подтверждён визуально.
-#
-# rotation у D задан через отрицательную ось (0 0 -1, отрицательный угол) —
-# эквивалент положительной оси с тем же по модулю углом, что и у C; это
-# стандартный способ Webots-экспорта выразить зеркальное расположение.
-# Числа НЕ переносятся на плоскую лопатку или другой поворот без пересчёта.
 MvpSortingTray {
-  translation 0.416 -4.73 0.504
+  translation 0.516 -4.73 0.504
   rotation 0 0 1 0.781593
   name "лоток C"
   controllerArgs [
@@ -422,12 +406,13 @@ MvpSortingTray {
     "--reverse"
     "--reference-def"
     "CONVEYOR_SYSTEM"
+    "--simple-schedule"
   ]
   baseColor 1 0.0946212 0.184497
 }
 MvpSortingTray {
-  translation -1.24906 -4.71532 0.504
-  rotation 0 0 -1 -0.781595307179586
+  translation -0.886798 -4.73475 0.504
+  rotation 0 0 1 0.785399
   name "лоток D"
   controllerArgs [
     "--classes"
@@ -435,24 +420,134 @@ MvpSortingTray {
     "--reverse"
     "--reference-def"
     "CONVEYOR_SYSTEM"
+    "--simple-schedule"
   ]
-  baseColor 0.475959 0.969894 0
+  baseColor 0.52369 0.930465 0.275029
 }
-CollectionBin {
-  translation 0.670005 -3.392 0.501
-  name "приёмник C"
+MvpSortingTray {
+  translation -1.74665 -5.44062 0.4981
+  rotation -9.58979e-09 2.31512e-08 -1 -0.7854153071795862
+  name "лоток B"
+  controllerArgs [
+    "--classes"
+    "B"
+    "--reverse"
+    "--reference-def"
+    "CONVEYOR_SYSTEM"
+    "--simple-schedule"
+    "--blade-rotation"
+    "1"
+    "0"
+    "0"
+    "3.141592653589793"
+    "--blade-offset-z"
+    "0.3059"
+    "--blade-mesh"
+    "../assets/conveyors/mvp/covsh_700m_m.stl"
+  ]
+  baseColor 0.917403 0 0.875059
+  meshUrl [
+    "../assets/conveyors/mvp/covsh_700m_m.stl"
+  ]
+  meshTranslation 0 0 0.3059
+  meshRotation 1 0 0 3.141592653589793
 }
-CollectionBin {
-  translation -0.739995 -3.392 0.501
-  name "приёмник D"
+# Приёмники товара — это ролл-кейджи ниже (реальная тара), а не серые
+# ящики CollectionBin: те стояли в тех же местах и дублировали их.
+Solid {
+  translation 0.72 -2.87858 -0.0230473
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.06 0.09 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж C"
 }
-CollectionBin {
-  translation -2.68 -6.513 0.501
-  rotation 0 0 1 3.14159265359
-  name "приёмник B"
+Solid {
+  translation -1.55003 -7.06858 -0.0231104
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.06 0.09 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж C(1)"
+}
+Solid {
+  translation -0.66 -2.92858 -0.143056
+  rotation 0.5773499358549823 -0.5773489358550934 -0.5773519358547601 2.09441
+  children [
+    Transform {
+      translation 0.01 0.21 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж D"
+}
+Solid {
+  translation -2.8 -4.99858 -0.143062
+  rotation 1.229839619406811e-06 0.707102781175937 0.7071107811734613 3.14158
+  children [
+    Transform {
+      translation 0.01 0.21 0
+      scale 0.001 0.0008 0.001
+      children [
+        Shape {
+          appearance Roughcast {
+            colorOverride 0 0.590311 1
+          }
+          geometry Mesh {
+            url [
+              "../assets/conveyors/mvp/roll-k.stl"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+  name "ролл-кейдж D(1)"
 }
 DEF RECONSTRUCTION SensorRig {
-  translation 3.1 -5.03 0.501
+  translation 3.44 -5.03 0.691
   rotation 0 0 1 3.1415926536
   name "измерительный портал MVP"
   mode "continuous"
@@ -469,11 +564,11 @@ DEF SPAWNER Robot {
     "--count"
     "500"
     "--spawn-x"
-    "3.43"
+    "3.78"
     "--spawn-y"
-    "-5.03"
+    "-5.02"
     "--spawn-z"
-    "0.503"
+    "0.698"
     "--start-delay"
     "1"
   ]

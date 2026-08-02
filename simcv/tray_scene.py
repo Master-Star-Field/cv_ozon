@@ -203,15 +203,7 @@ def _field_numbers(
     return default if start is None else _numbers(tokens, start, count, label)
 
 
-def _axis_angle_matrix(rotation: tuple[float, float, float, float]) -> np.ndarray:
-    axis = np.asarray(rotation[:3], dtype=float)
-    angle = float(rotation[3])
-    norm = float(np.linalg.norm(axis))
-    if norm < 1e-12 or abs(angle) < 1e-15:
-        return np.eye(3)
-    x, y, z = axis / norm
-    skew = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
-    return np.eye(3) + math.sin(angle) * skew + (1.0 - math.cos(angle)) * (skew @ skew)
+_axis_angle_matrix = geometry.axis_angle_matrix
 
 
 def _pose_matrix(
@@ -234,8 +226,16 @@ def _planar_yaw(rotation: np.ndarray, label: str) -> float:
     return float(math.atan2(rotation[1, 0], rotation[0, 0]))
 
 
-def _parse_cli(values: tuple[str, ...], label: str) -> dict[str, str | bool]:
-    result: dict[str, str | bool] = {}
+def _parse_cli(
+    values: tuple[str, ...], label: str,
+) -> dict[str, str | bool | tuple[str, ...]]:
+    """Разобрать ``controllerArgs`` в словарь.
+
+    Флаг без значения даёт ``True``, с одним значением — строку, с
+    несколькими подряд — кортеж (``--blade-rotation X Y Z ANGLE``).
+    Отрицательные числа не спутать с флагом: у него ДВА дефиса.
+    """
+    result: dict[str, str | bool | tuple[str, ...]] = {}
     index = 0
     while index < len(values):
         key = values[index]
@@ -243,12 +243,17 @@ def _parse_cli(values: tuple[str, ...], label: str) -> dict[str, str | bool]:
             raise SceneFormatError(f"{label}: неожиданный аргумент {key!r}")
         if key in result:
             raise SceneFormatError(f"{label}: аргумент {key!r} указан дважды")
-        if index + 1 < len(values) and not values[index + 1].startswith("--"):
-            result[key] = values[index + 1]
-            index += 2
-        else:
-            result[key] = True
+        index += 1
+        start = index
+        while index < len(values) and not values[index].startswith("--"):
             index += 1
+        taken = values[start:index]
+        if not taken:
+            result[key] = True
+        elif len(taken) == 1:
+            result[key] = taken[0]
+        else:
+            result[key] = tuple(taken)
     return result
 
 
@@ -327,7 +332,12 @@ def _proto_defaults(tokens: list[_Token], proto_name: str) -> dict[str, Any]:
             defaults[name] = tokens[value_start].value
             index = value_start + 1
         elif field_type == "MFString" and tokens[value_start].value == "[":
-            index = _matching(tokens, value_start, "[", "]") + 1
+            list_closing = _matching(tokens, value_start, "[", "]")
+            defaults[name] = tuple(
+                token.value for token in tokens[value_start + 1:list_closing]
+                if token.kind == "string"
+            )
+            index = list_closing + 1
         else:
             index += 3
     return defaults
@@ -344,6 +354,18 @@ def _instance_value(
         return defaults[name]
     values = _numbers(tokens, start, count, f"поле экземпляра {name}")
     return values[0] if count == 1 else values
+
+
+def _instance_string_list(
+    tokens: list[_Token], block: tuple[int, int], defaults: dict[str, Any],
+    name: str,
+) -> tuple[str, ...]:
+    start = _field_start(tokens, *block, name)
+    if start is None:
+        if name not in defaults:
+            raise SceneFormatError(f"PROTO не задаёт поле {name!r}")
+        return tuple(defaults[name])
+    return _string_list(tokens, start, f"поле экземпляра {name}")
 
 
 def _resolved_motor_value(
@@ -387,11 +409,13 @@ def _node_transform(
     instance_tokens: list[_Token], instance_block: tuple[int, int],
     defaults: dict[str, Any],
 ) -> np.ndarray:
-    """Матрица 4x4 одного узла по его ``translation``/``rotation``.
+    """Матрица 4x4 одного узла по его ``translation``/``rotation``/``scale``.
 
     Значение поля может быть как числами, так и ``IS <параметр PROTO>`` — во
     втором случае берётся значение из экземпляра в мире, а если экземпляр его
-    не переопределяет, то из объявления PROTO.
+    не переопределяет, то из объявления PROTO. ``scale`` есть только у
+    ``Transform`` (у ``Pose``/``Solid``/``Robot`` его нет — тогда остаётся
+    единичным по умолчанию).
     """
     def resolve(name: str, count: int, default: tuple[float, ...]) -> tuple[float, ...]:
         start = _field_start(tokens, *block, name)
@@ -407,10 +431,14 @@ def _node_transform(
         )
         return tuple(float(v) for v in value)
 
-    return _pose_matrix(
+    pose = _pose_matrix(
         resolve("translation", 3, (0.0, 0.0, 0.0)),
         resolve("rotation", 4, (0.0, 0.0, 1.0, 0.0)),
     )
+    scale = resolve("scale", 3, (1.0, 1.0, 1.0))
+    if scale != (1.0, 1.0, 1.0):
+        pose[:3, :3] = pose[:3, :3] @ np.diag(scale)
+    return pose
 
 
 def _belt_pose_local(
@@ -435,12 +463,60 @@ def _belt_pose_local(
     return pose
 
 
-def _mesh_path(proto_tokens: list[_Token], proto_path: Path) -> Path:
+def _tray_mesh_pose_local(
+    proto_tokens: list[_Token],
+    instance_tokens: list[_Token], instance_block: tuple[int, int],
+    defaults: dict[str, Any],
+) -> np.ndarray:
+    """Поза ``MVP_TRAY_MESH`` относительно оси шарнира (4x4).
+
+    Как ``_belt_pose_local``, но первые ДВА самых внешних блока цепочки
+    сознательно исключены: (1) обёртка тела самого PROTO (``] { ... }``
+    сразу после списка полей — синтаксический контейнер без своих полей
+    translation/rotation, всегда ровно один) и (2) корневой ``Robot`` —
+    его translation/rotation это мировое размещение лотка целиком (то, что
+    ``load_tray_scene`` отдельно читает как ``tray_yaw``/``tray_pivot`` из
+    фактической позы экземпляра). В отличие от ``MvpConveyorSystem.proto``,
+    где корень PROTO — это ``Pose`` ВНУТРИ отдельного размещающего ``Robot``
+    (два уровня), у ``MvpSortingTray.proto`` корень PROTO и есть тот самый
+    размещающий ``Robot`` (один уровень) — включать его здесь означало бы
+    применить мировое размещение дважды.
+    """
+    block = _def_block(proto_tokens, "MVP_TRAY_MESH")
+    chain = _enclosing_blocks(proto_tokens, block[0])[2:] + [block]
+    pose = np.eye(4)
+    for node_block in chain:
+        pose = pose @ _node_transform(
+            proto_tokens, node_block, instance_tokens, instance_block, defaults,
+        )
+    return pose
+
+
+def _mesh_path(
+    proto_tokens: list[_Token], proto_path: Path,
+    world_tokens: list[_Token], instance_block: tuple[int, int],
+    defaults: dict[str, Any],
+) -> Path:
+    """Путь до STL меша ковша.
+
+    ``url`` в PROTO может быть либо литеральным списком строк, либо
+    ``IS meshUrl`` — во втором случае значение резолвится так же, как
+    ``translation``/``rotation`` в ``_node_transform``: из экземпляра в
+    мире, если он его переопределяет (см. лоток B), иначе из дефолта PROTO.
+    """
     mesh_block = _def_block(proto_tokens, "MVP_TRAY_MESH")
     start = _field_start(proto_tokens, *mesh_block, "url")
     if start is None:
         raise SceneFormatError(f"{proto_path}: Mesh не задаёт url")
-    urls = _string_list(proto_tokens, start, "Mesh.url")
+    token = proto_tokens[start]
+    if token.value == "[":
+        urls = _string_list(proto_tokens, start, "Mesh.url")
+    elif token.value == "IS" and start + 1 < len(proto_tokens):
+        urls = _instance_string_list(
+            world_tokens, instance_block, defaults, proto_tokens[start + 1].value,
+        )
+    else:
+        raise SceneFormatError(f"{proto_path}: Mesh.url — неподдерживаемое значение")
     if not urls:
         raise SceneFormatError(f"{proto_path}: Mesh.url пуст")
     reference = urls[0]
@@ -654,9 +730,11 @@ def load_tray_scene(
         proto_tokens, motor, "acceleration", world_tokens, tray_block, defaults,
     )
 
-    mesh_path = _mesh_path(proto_tokens, proto_path)
+    mesh_path = _mesh_path(proto_tokens, proto_path, world_tokens, tray_block, defaults)
     mesh = load_mesh(mesh_path)
-    silhouette = geometry.silhouette_from_mesh_2d(mesh.vertices, mesh.faces)
+    mesh_pose = _tray_mesh_pose_local(proto_tokens, world_tokens, tray_block, defaults)
+    mesh_vertices = transform_points(mesh.vertices, mesh_pose)
+    silhouette = geometry.silhouette_from_mesh_2d(mesh_vertices, mesh.faces)
     segments = geometry.convex_decomposition_2d(silhouette)
     c, s = math.cos(tray_yaw), math.sin(tray_yaw)
     planar_rotation = np.array([[c, -s], [s, c]])

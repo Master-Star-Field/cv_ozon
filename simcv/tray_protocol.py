@@ -108,6 +108,15 @@ class LaserDecision:
     category: str
     contour_local_m: np.ndarray
     yaw_rad: float
+    # Кинематика скана. Нужна разомкнутому BASELINE-планировщику лотка
+    # (--simple-schedule), который считает момент взмаха один раз прямо из
+    # события, не обращаясь к живому трекингу. Геометрический MPC эти поля
+    # не использует — он берёт позу товара с Supervisor каждый такт.
+    scan_ended_s: float
+    length_mm: float
+    speed_mm_s: float
+    laser_x_m: float
+    direction: float
 
     @classmethod
     def from_mapping(cls, event: Mapping[str, Any]) -> "LaserDecision":
@@ -144,10 +153,35 @@ class LaserDecision:
         yaw = float(event.get("yaw_rad", math.nan))
         if not math.isfinite(yaw):
             raise ValueError("yaw_rad отсутствует или не является конечным числом")
+
+        def _finite(name: str) -> float:
+            value = float(event.get(name, math.nan))
+            if not math.isfinite(value):
+                raise ValueError(
+                    f"{name} отсутствует или не является конечным числом"
+                )
+            return value
+
+        scan_ended_s = _finite("scan_ended_s")
+        length_mm = _finite("length_mm")
+        speed_mm_s = _finite("speed_mm_s")
+        laser_x_m = _finite("laser_x_m")
+        direction = _finite("direction")
+        if length_mm < 0.0:
+            raise ValueError("length_mm должен быть неотрицательным")
+        if speed_mm_s == 0.0:
+            raise ValueError("speed_mm_s не может быть нулевой")
+        if direction == 0.0:
+            raise ValueError("direction не может быть нулевым")
         return cls(
             scan_id=scan_id,
             product_id=product_id,
             category=category,
             contour_local_m=contour.copy(),
             yaw_rad=yaw,
+            scan_ended_s=scan_ended_s,
+            length_mm=length_mm,
+            speed_mm_s=speed_mm_s,
+            laser_x_m=laser_x_m,
+            direction=direction,
         )

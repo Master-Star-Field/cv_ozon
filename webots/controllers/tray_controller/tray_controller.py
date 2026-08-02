@@ -50,11 +50,30 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from simcv import conveyor_geometry, geometry, tray_planner, tray_protocol
+from simcv import (
+    active_sweep_planner, conveyor_geometry, geometry, tray_planner,
+    tray_protocol,
+)
 from simcv.meshio import load_mesh
 from simcv.tray_planner import CONTROL_PERIOD_S
 
-TRAY_MESH_PATH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_less_m.stl"
+PROTOS_DIR = ROOT / "webots" / "protos"
+# Дефолты — на случай юнит-тестов/отсутствия PROTO-полей; в живом прогоне
+# фактические значения читаются из собственного PROTO-инстанса (meshUrl/
+# meshTranslation/meshRotation в MvpSortingTray.proto), см. _resolve_tray_mesh.
+# Меш уже в метрах на диске (Webots не принимает Transform в boundingObject),
+# scale больше не нужен.
+DEFAULT_TRAY_MESH_PATH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_500mm_m.stl"
+# Начало координат STL совпадает с кромкой ковша у оси шарнира, поэтому
+# поворот тут тождественный, а перенос — только подъём по Z на высоту ленты
+# (см. meshTranslation/meshRotation в MvpSortingTray.proto). Ненулевые XY или
+# поворот увели бы кромку с оси и создали мёртвую зону вокруг шарнира.
+DEFAULT_TRAY_MESH_LIFT_Z = 0.3
+# Разворот ковша вокруг СОБСТВЕННОЙ длинной оси: подставляет товару вогнутую
+# (зачерпывающую) сторону серпа вместо выпуклой. Кромка при этом остаётся на
+# оси шарнира, поэтому мёртвая зона не появляется, но ковш уходит по Z вниз —
+# отсюда подъём на всю высоту меша (0.2 -> 0.3).
+DEFAULT_TRAY_MESH_ROTATION = (0.0, 1.0, 0.0, math.pi)
 
 
 ANGLE_TOLERANCE_RAD = 0.02
@@ -117,6 +136,58 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--safe-margin", type=float, default=0.03,
         help="запас (м) от края полотна принимающей дорожки внутрь безопасной зоны",
+    )
+    parser.add_argument(
+        "--simple-schedule", action="store_true",
+        help=(
+            "BASELINE до геометрического MPC (см. git b5dac59): момент взмаха "
+            "считается один раз прямо из лазерного события, дальше разомкнутое "
+            "исполнение. Планировщик, прогон и проверка допустимости не "
+            "участвуют вовсе."
+        ),
+    )
+    parser.add_argument(
+        "--lead-margin", type=float, default=0.0,
+        help=(
+            "страховочный запас (с) СВЕРХ точного условия «взмах завершён к "
+            "приходу передней кромки». 0 — точное условие без запаса."
+        ),
+    )
+    parser.add_argument(
+        "--tail-margin-s", type=float, default=0.0,
+        help=(
+            "страховочный запас (с) сверх точного условия «задняя кромка "
+            "покинула заметаемую область». 0 — точное условие."
+        ),
+    )
+    parser.add_argument(
+        "--blade-rotation", type=float, nargs=4, default=list(DEFAULT_TRAY_MESH_ROTATION),
+        metavar=("X", "Y", "Z", "ANGLE"),
+        help=(
+            "ось-угол посадки ковша (= meshRotation в MvpSortingTray.proto). "
+            "Разворот вокруг длинной оси меша подставляет товару вогнутую "
+            "сторону серпа. У лотков с зеркальной компоновкой ось разворота "
+            "своя, поэтому значение объявляется в мире."
+        ),
+    )
+    parser.add_argument(
+        "--blade-offset-z", type=float, default=DEFAULT_TRAY_MESH_LIFT_Z,
+        help=(
+            "подъём ковша по Z от оси шарнира до высоты ленты, м "
+            "(= meshTranslation.z в MvpSortingTray.proto). Зависит от высоты "
+            "оси конкретного лотка, поэтому объявляется в мире, а не общей "
+            "константой: у лотков с разной высотой оси значения разные."
+        ),
+    )
+    parser.add_argument(
+        "--blade-mesh", default=None,
+        help=(
+            "путь к STL ковша относительно webots/protos/ (как meshUrl в "
+            "MvpSortingTray.proto); без флага — серп по умолчанию (C/D). "
+            "Обязан совпадать с meshUrl этого же инстанса в .wbt — Supervisor "
+            "не может надёжно прочитать meshUrl собственного self-узла через "
+            "getProto() в рантайме (см. комментарий у _resolve_tray_mesh)."
+        ),
     )
     return parser.parse_args()
 
@@ -212,6 +283,12 @@ class TrayController:
         # скорости в _rate_limit_command).
         self._last_commanded_angle: float | None = None
         self._last_plan_feasible: bool | None = None
+        # BASELINE (--simple-schedule): очередь готовых расписаний взмаха и
+        # собственный маленький автомат, независимый от геометрического.
+        self.scheduled: deque = deque()
+        self.simple_state = "idle"
+        self.simple_deadline: float | None = None
+        self.simple_retract_at: float | None = None
         # Кеш swept-area нужен только после остановки хода. Фактический угол
         # тогда почти постоянен, поэтому повторная проверка освобождения зоны
         # не должна заново объединять сотни полигонов каждый physics tick.
@@ -230,6 +307,13 @@ class TrayController:
                 item.strip() for item in park.split(",")
             ))
         )
+        # SIMCV_TRAY_SWEEP_TEST=<секунд на полуход> — вместе с SIMCV_TRAY_PARK
+        # гоняет ковш 0<->deploy и печатает команду против датчика.
+        try:
+            self._sweep_test = float(os.environ.get("SIMCV_TRAY_SWEEP_TEST", "0"))
+        except ValueError:
+            self._sweep_test = 0.0
+        self._sweep_test_last = -1.0
         self._sysid_rows: list[dict] = []
         self._sysid_prev = None
         self._sysid_contours: list = []
@@ -260,8 +344,44 @@ class TrayController:
         self.show_planner_view = (
             os.environ.get("SIMCV_WEBOTS_RECON_WINDOW", "1") != "0"
         )
+        # Карта на старте (до первого товара) показывает геометрию — зоны,
+        # дорожку, ковш в покое, — поэтому сразу видно, если лоток стоит не
+        # там или ковш не той формы. Но открывать её у ВСЕХ лотков разом
+        # незачем: товар обслуживает один, у остальных окно висит пустым.
+        # SIMCV_TRAY_VIEW=C (или "C,D", или "1" для всех) выбирает, у каких.
+        # Без переменной окно открывается лениво, с первым своим товаром.
+        view = os.environ.get("SIMCV_TRAY_VIEW", "").strip()
+        if view and (view == "1" or self.trigger_classes.intersection(
+            item.strip() for item in view.split(",")
+        )):
+            self._ensure_planner_view()
 
     # --- Геометрия -----------------------------------------------------
+
+    def _resolve_tray_mesh(self):
+        """Путь к STL ковша и его поза ОТНОСИТЕЛЬНО ОСИ ШАРНИРА.
+
+        И путь, и офсет берутся из ДЕКЛАРАЦИИ мира (--blade-mesh в
+        controllerArgs + поля meshTranslation/meshRotation в
+        MvpSortingTray.proto), а не из позы узла в симуляторе: у реальной
+        машины супервизора нет, геометрия собственного ковша известна ей из
+        конструкторской спецификации, а не из наблюдения.
+
+        Плата за это — константы ниже обязаны совпадать с PROTO. Пока ни
+        один инстанс не переопределяет meshTranslation/meshRotation, они
+        совпадают; расхождение будет видно по печати вылета ковша при
+        старте (см. _build_sorting_node).
+        """
+        if self.args.blade_mesh:
+            mesh_path = (PROTOS_DIR / self.args.blade_mesh).resolve()
+        else:
+            mesh_path = DEFAULT_TRAY_MESH_PATH
+
+        return (
+            mesh_path,
+            np.array([0.0, 0.0, float(self.args.blade_offset_z)]),
+            geometry.axis_angle_matrix(tuple(self.args.blade_rotation)),
+        )
 
     def _build_sorting_node(self, tray_pose):
         """Собрать SortingNode из controllerArgs + фактической геометрии.
@@ -336,12 +456,25 @@ class TrayController:
         tray_yaw = math.atan2(tray_pose[4], tray_pose[0])
         tray_pivot = (float(tray_pose[3]), float(tray_pose[7]))
 
-        mesh = load_mesh(TRAY_MESH_PATH)
-        # Локальное начало координат меша PROTO совпадает с осью шарнира
-        # (pivot=(0,0) в этой же системе) — стандартная договорённость для
-        # Webots PROTO с HingeJoint, геометрия задаётся относительно якоря.
+        mesh_path, mesh_translation, tray_mesh_rot = self._resolve_tray_mesh()
+        mesh = load_mesh(mesh_path)
+        # Меш уже в метрах, локальное начало координат — произвольное:
+        # приводим его в систему оси шарнира фактической позой подвижной дуги
+        # из живой сцены (см. _resolve_tray_mesh), иначе предсказательная
+        # модель увидит смещённый и неверно повёрнутый ковш.
+        tray_vertices = mesh.vertices @ tray_mesh_rot.T + mesh_translation
         silhouette = geometry.silhouette_from_mesh_2d(
-            mesh.vertices, mesh.faces,
+            tray_vertices, mesh.faces,
+        )
+        # Досягаемость ковша в плане — то, чем реально оперирует планировщик.
+        # Печатается, чтобы расхождение "модель против мира" было видно сразу,
+        # а не проявлялось как необъяснимый промах через сотни тактов.
+        reach = np.linalg.norm(silhouette, axis=1)
+        print(
+            f"[tray_controller] ковш: {mesh_path.name}, "
+            f"вылет от оси {1000 * reach.min():.0f}..{1000 * reach.max():.0f} мм, "
+            f"Z {1000 * tray_vertices[:, 2].min():.0f}..{1000 * tray_vertices[:, 2].max():.0f} мм "
+            f"(от оси шарнира)"
         )
         # Физический boundingObject в MvpSortingTray.proto использует тот же
         # STL. Поэтому predictive model получает его истинный 2D-силуэт и
@@ -544,6 +677,9 @@ class TrayController:
                 "tracker не нашёл физический узел товара"
             )
             return
+        if self._simple_schedule_enabled():
+            self._schedule_simple_sweep(decision)
+            return
         contour_m = decision.contour_local_m
         self.tracked.append({
             "node": node,
@@ -556,6 +692,138 @@ class TrayController:
             f"product_id={decision.product_id}, класс={category}, "
             f"контур из {len(contour_m)} вершин -> слежение"
         )
+
+    def _simple_schedule_enabled(self) -> bool:
+        """Включён ли BASELINE-режим.
+
+        Через getattr, а не напрямую: юнит-тесты автомата конструируют
+        ``TrayController.__new__()`` и заполняют только те поля, которые
+        нужны конкретному тесту — ``args`` там может не быть вовсе.
+        Отсутствие флага обязано читаться как «выключено».
+        """
+        return bool(getattr(getattr(self, "args", None), "simple_schedule", False))
+
+    def _schedule_simple_sweep(
+        self, decision: tray_protocol.LaserDecision,
+    ) -> None:
+        """BASELINE: посчитать моменты взмаха и возврата из лазерного события.
+
+        Восстановлено из git b5dac59 (алгоритм до геометрического MPC), но с
+        двумя величинами, взятыми из ФАКТИЧЕСКОЙ конфигурации, а не из
+        формул той эпохи:
+
+        * ``sweep_time`` — ``tray_planner.actuator_motion_time``, то есть с
+          учётом ``hingeAcceleration``. Прежнее ``|deploy-rest|/maxVelocity``
+          было верно, пока ускорение было неограниченным (-1); при нынешнем
+          ``acceleration=20`` оно занижает взмах на 0.200 с, а это 200 мм
+          пути ленты — товар успевает уйти. Это не «запас подобрать», это
+          именно неверный перенос характеристики симуляции в код.
+        * ``clear_distance`` — реальный заметаемый по X след лопатки
+          (``active_sweep_planner.swept_x_extent``), а не константа: возврат
+          разрешён, когда задняя кромка покинула ИМЕННО ту область, которую
+          лопатка занимает, а не абстрактный «хвост».
+
+        Скорость, положение лазера и направление берутся из самого события —
+        они измерены, а не предположены.
+        """
+        speed = abs(float(decision.speed_mm_s)) * 0.001
+        direction = 1.0 if float(decision.direction) > 0.0 else -1.0
+        laser_x = float(decision.laser_x_m)
+        length = max(0.0, float(decision.length_mm) * 0.001)
+        if speed <= 1e-9:
+            print("[tray_controller] нулевая скорость линии, расписание не построить")
+            return
+        distance = direction * (self.trigger_x - laser_x)
+        if distance <= 0.0:
+            print(
+                f"[tray_controller x={self.trigger_x}] точка срабатывания "
+                "находится до лазера по ходу линии"
+            )
+            return
+
+        sweep_time = float(tray_planner.actuator_motion_time(
+            self.sorting_node,
+            current_angle=self.rest_angle, target_angle=self.deploy_angle,
+        ))
+        # Передняя кромка товара приходит на trigger_x раньше его центра.
+        leading_arrival = float(decision.scan_ended_s) + max(0.0, distance - length) / speed
+        deploy_at = leading_arrival - sweep_time - max(0.0, float(self.args.lead_margin))
+        trailing_arrival = float(decision.scan_ended_s) + distance / speed
+        try:
+            swept = float(active_sweep_planner.swept_x_extent(
+                self.sorting_node, self.rest_angle, self.deploy_angle,
+            ))
+        except Exception:
+            swept = 0.0
+        retract_at = (
+            trailing_arrival + swept / speed
+            + max(0.0, float(self.args.tail_margin_s))
+        )
+        self.scheduled.append({
+            "category": decision.category,
+            "deploy_at": deploy_at,
+            "retract_at": retract_at,
+        })
+        print(
+            f"[tray_controller x={self.trigger_x}] BASELINE класс={decision.category}: "
+            f"путь={distance:.3f} м, L={length:.3f} м, v={speed:.3f} м/с, "
+            f"взмах={sweep_time:.3f} с, след={swept:.3f} м -> "
+            f"deploy={deploy_at:.3f} с, retract={retract_at:.3f} с"
+        )
+
+    def _update_simple_schedule(self, now: float) -> None:
+        """BASELINE: разомкнутое исполнение готового расписания."""
+        if self.simple_state == "deploying":
+            reached = abs(
+                float(self.sensor.getValue()) - self.deploy_angle
+            ) <= ANGLE_TOLERANCE_RAD
+            timed_out = (
+                self.simple_deadline is not None and now >= self.simple_deadline
+            )
+            if reached or timed_out:
+                self.simple_state = "holding"
+            return
+        if self.simple_state == "holding":
+            if self.simple_retract_at is not None and now >= self.simple_retract_at:
+                self.motor.setPosition(self.rest_angle)
+                self.simple_state = "retracting"
+                self.simple_deadline = now + self._sweep_timeout(self.rest_angle)
+            return
+        if self.simple_state == "retracting":
+            reached = abs(
+                float(self.sensor.getValue()) - self.rest_angle
+            ) <= ANGLE_TOLERANCE_RAD
+            timed_out = (
+                self.simple_deadline is not None and now >= self.simple_deadline
+            )
+            if reached or timed_out:
+                self.simple_state = "idle"
+                self.simple_retract_at = None
+            return
+
+        # idle: запустить ближайшее расписание, просроченные — снять
+        while self.scheduled:
+            command = self.scheduled[0]
+            if now >= command["retract_at"]:
+                self.scheduled.popleft()
+                print(
+                    f"[tray_controller x={self.trigger_x}] BASELINE окно класса "
+                    f"{command['category']} пропущено на "
+                    f"{now - command['retract_at']:.3f} с"
+                )
+                continue
+            if now < command["deploy_at"]:
+                return
+            self.scheduled.popleft()
+            self.simple_retract_at = float(command["retract_at"])
+            self.motor.setPosition(self.deploy_angle)
+            self.simple_state = "deploying"
+            self.simple_deadline = now + self._sweep_timeout(self.deploy_angle)
+            print(
+                f"[tray_controller x={self.trigger_x}] BASELINE взмах, "
+                f"опоздание={max(0.0, now - command['deploy_at']):.3f} с"
+            )
+            return
 
     # --- Живая поза товара ----------------------------------------------
 
@@ -1025,6 +1293,7 @@ class TrayController:
         self._last_plan_feasible = True
         if self.state == TRACKING:
             self.state = SWEEPING
+
         target_angle = tray_planner.angle_at(
             self.sorting_node, result.params, t=CONTROL_PERIOD_S,
         )
@@ -1172,6 +1441,32 @@ class TrayController:
         print(f"[sysid] {len(self._sysid_rows)} наблюдений -> {path}")
         self._sysid_rows = []
 
+    def _ensure_planner_view(self) -> bool:
+        """Открыть окно карты, если ещё не открыто. True — окно готово.
+
+        Вынесено из ``_draw_planner_view``, чтобы карту можно было показать
+        СРАЗУ при старте (пустая сцена: зоны, дорожка, ковш в покое), не
+        дожидаясь первого товара — геометрию лотка видно до того, как
+        появится что сортировать.
+        """
+        if not self.show_planner_view or self.sorting_node is None:
+            return False
+        if self.planner_view is not None:
+            return True
+        try:
+            from simcv.tray_viz import PlannerView
+
+            label = "/".join(sorted(self.trigger_classes))
+            self.planner_view = PlannerView(
+                self.sorting_node, f"Лоток {label}: геометрический MPC",
+            )
+            return True
+        except Exception:
+            print("[tray_controller] Не удалось открыть окно планировщика:")
+            traceback.print_exc()
+            self.show_planner_view = False
+            return False
+
     def _draw_planner_view(self, product: tray_planner.ProductState, result) -> None:
         """Неблокирующее 2D-окно карты планировщика — диагностика для
         человека (``simcv.tray_viz``), как pyvista-окно 3D-реконструкции у
@@ -1179,21 +1474,8 @@ class TrayController:
         окружения (``SIMCV_WEBOTS_RECON_WINDOW=0``, см. ``scripts/webots/run.py``
         в batch-режиме), чтобы автоматические прогоны не плодили окна.
         """
-        if not self.show_planner_view or self.sorting_node is None:
+        if not self._ensure_planner_view():
             return
-        if self.planner_view is None:
-            try:
-                from simcv.tray_viz import PlannerView
-
-                label = "/".join(sorted(self.trigger_classes))
-                self.planner_view = PlannerView(
-                    self.sorting_node, f"Лоток {label}: геометрический MPC",
-                )
-            except Exception:
-                print("[tray_controller] Не удалось открыть окно планировщика:")
-                traceback.print_exc()
-                self.show_planner_view = False
-                return
         try:
             self.planner_view.draw(
                 self.sorting_node, product, result, self.sensor.getValue(),
@@ -1274,7 +1556,28 @@ class TrayController:
                 # в этом же прогоне пишет ground truth ровно того режима
                 # (source + неподвижная лопатка), на котором надо сверять
                 # локальную контактную модель.
-                self.motor.setPosition(self.deploy_angle)
+                if self._sweep_test:
+                    # SIMCV_TRAY_SWEEP_TEST: медленный проход 0 -> deploy и
+                    # обратно с печатью ЗАДАННОГО и ФАКТИЧЕСКОГО угла. Отвечает
+                    # на вопрос, крутится ли шарнир вообще, в какую сторону и
+                    # не упирается ли ковш в раму конвейера: расхождение
+                    # команда/датчик, которое не сходится со временем, — это
+                    # механический упор, а не отставание привода.
+                    period = 2.0 * self._sweep_test
+                    phase = (now % period) / self._sweep_test
+                    frac = phase if phase <= 1.0 else 2.0 - phase
+                    target = self.rest_angle + frac * (self.deploy_angle - self.rest_angle)
+                    self.motor.setPosition(target)
+                    if now - self._sweep_test_last >= 0.25:
+                        self._sweep_test_last = now
+                        actual = self.sensor.getValue()
+                        print(
+                            f"[sweep_test] t={now:6.2f} c  задано={math.degrees(target):7.2f}° "
+                            f"факт={math.degrees(actual):7.2f}° "
+                            f"расхождение={math.degrees(target - actual):+7.2f}°"
+                        )
+                else:
+                    self.motor.setPosition(self.deploy_angle)
                 if self.state == "idle" and self.tracked:
                     self.active_item = self.tracked.popleft()
                     self._sysid_prev = None
@@ -1283,6 +1586,10 @@ class TrayController:
                             self._collision_footprint_local(self.active_item["node"])
                         )
                         self._sysid_contour_index = float(len(self._sysid_contours) - 1)
+                continue
+
+            if self._simple_schedule_enabled():
+                self._update_simple_schedule(now)
                 continue
 
             if self.state == TRACKING:

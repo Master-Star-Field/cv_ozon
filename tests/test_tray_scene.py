@@ -15,7 +15,19 @@ from simcv.tray_scene import SceneFormatError, load_sorting_node, load_tray_scen
 
 ROOT = Path(__file__).resolve().parents[1]
 MVP_WORLD = ROOT / "webots" / "worlds" / "mvp.wbt"
+# Синтетический мир ниже использует свой собственный простой PROTO-шаблон
+# (без Transform/scale) — ему нужен меш уже в метрах с началом координат в
+# оси шарнира, как раньше. Реальный mvp.wbt с REAL_TRAY_MESH проверяется
+# отдельно, с учётом translation+rotation из MvpSortingTray.proto (меш уже
+# заранее отмасштабирован в метры на диске — см. covsh_500mm_m.stl).
 TRAY_MESH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_less_m.stl"
+REAL_TRAY_MESH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_500mm_m.stl"
+# Посадка ковша: начало координат STL и есть кромка у оси шарнира, поэтому
+# перенос — только подъём по Z, а поворот разворачивает серп вокруг его
+# СОБСТВЕННОЙ длинной оси, подставляя товару вогнутую сторону
+# (meshTranslation/meshRotation в MvpSortingTray.proto).
+REAL_TRAY_MESH_TRANSLATION = np.array([0.0, 0.0, 0.3])
+REAL_TRAY_MESH_ROTATION = (0.0, 1.0, 0.0, math.pi)
 
 
 def _polygon_area(poly: np.ndarray) -> float:
@@ -155,7 +167,7 @@ def test_real_mvp_uses_exact_stl_decomposition_for_both_trays():
     c = load_tray_scene(MVP_WORLD, "C")
     d = load_tray_scene(MVP_WORLD, "D")
 
-    assert c.mesh_path == TRAY_MESH.resolve()
+    assert c.mesh_path == REAL_TRAY_MESH.resolve()
     assert d.mesh_path == c.mesh_path
     assert c.tray_name == "лоток C"
     assert d.tray_name == "лоток D"
@@ -173,11 +185,18 @@ def test_real_mvp_uses_exact_stl_decomposition_for_both_trays():
     assert c.node.source_x_range == pytest.approx((-2.3635, 2.3635), abs=1e-4)
     assert d.node.source_x_range == pytest.approx((-2.3635, 2.3635), abs=1e-4)
 
-    mesh = load_mesh(TRAY_MESH)
-    silhouette = geometry.silhouette_from_mesh_2d(mesh.vertices, mesh.faces)
+    mesh = load_mesh(REAL_TRAY_MESH)
+    rot = geometry.axis_angle_matrix(REAL_TRAY_MESH_ROTATION)
+    vertices = mesh.vertices @ rot.T + REAL_TRAY_MESH_TRANSLATION
+    silhouette = geometry.silhouette_from_mesh_2d(vertices, mesh.faces)
     source_area = _polygon_area(silhouette)
     parts_area = sum(_polygon_area(part) for part in c.node.tray_polygon_local)
-    assert parts_area == pytest.approx(source_area, rel=1e-9, abs=1e-12)
+    # rel=1e-9 держалось, пока меш не проходил через переносимую позу (scale+
+    # rotate+translate) — теперь тест и load_tray_scene считают эквивалентное
+    # преобразование в разном порядке float-операций, накапливая ~1.6e-6
+    # относительной погрешности (замерено). 1e-5 всё ещё на порядки строже,
+    # чем реальный баг декомпозиции (потеря/дублирование куска) дал бы.
+    assert parts_area == pytest.approx(source_area, rel=1e-5, abs=1e-12)
 
 
 def test_loader_reads_changed_world_proto_and_reference_pose(tmp_path: Path):
@@ -222,7 +241,7 @@ def test_short_form_returns_node_and_ambiguous_category_is_rejected(tmp_path: Pa
 
 def test_missing_tray_category_is_reported():
     with pytest.raises(SceneFormatError, match="нет лотка"):
-        load_tray_scene(MVP_WORLD, "B")
+        load_tray_scene(MVP_WORLD, "Z")
 
 
 def test_branch_move_in_proto_alone_changes_derived_geometry(tmp_path: Path):

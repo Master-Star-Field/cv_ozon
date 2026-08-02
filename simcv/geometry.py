@@ -33,6 +33,18 @@ def wrap_angle(a: float) -> float:
     return math.atan2(math.sin(a), math.cos(a))
 
 
+def axis_angle_matrix(rotation: tuple[float, float, float, float]) -> np.ndarray:
+    """Матрица поворота 3x3 из Webots SFRotation (ось + угол, формула Родрига)."""
+    axis = np.asarray(rotation[:3], dtype=float)
+    angle = float(rotation[3])
+    norm = float(np.linalg.norm(axis))
+    if norm < 1e-12 or abs(angle) < 1e-15:
+        return np.eye(3)
+    x, y, z = axis / norm
+    skew = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + math.sin(angle) * skew + (1.0 - math.cos(angle)) * (skew @ skew)
+
+
 @dataclass
 class SectionCircularity:
     """Результат оценки круглости одной связной компоненты сечения."""
