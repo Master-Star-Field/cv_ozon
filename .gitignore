@@ -25,3 +25,10 @@ out/
 webots/controllers/*/runtime.ini
 webots/worlds/.*.wbproj
 webots/worlds/.*.jpg
+
+# --- Внешний эталонный датасет (ModelNet40/Thingi10k, 492 меша, ~440 МБ) ---
+# Сторонние лицензии (Princeton ModelNet, CC-BY) и объём — не для истории git.
+webots/worlds/dataset/
+
+# --- Сгенерированный кеш STL-товаров из произвольных директорий ---
+webots/assets/products_cache/

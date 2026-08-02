@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable
 
 import cv2
@@ -25,6 +26,11 @@ from shapely.geometry.base import BaseGeometry
 
 # Порог критерия «круг в сечении».
 K_THRESHOLD = 0.8
+
+
+def wrap_angle(a: float) -> float:
+    """Привести угол к (-pi, pi]."""
+    return math.atan2(math.sin(a), math.cos(a))
 
 
 @dataclass
@@ -275,6 +281,34 @@ def convex_hull_2d(points_xy: np.ndarray, max_vertices: int | None = 16) -> np.n
     return verts
 
 
+def polygon_centroid_2d(points_xy: np.ndarray) -> np.ndarray:
+    """Площадной центроид простого 2D-полигона.
+
+    Усреднять координаты вершин нельзя: результат зависит от того, как
+    часто граница была дискретизирована на каждом участке. Это особенно
+    заметно после ``cv2.CHAIN_APPROX_SIMPLE``, где одна сторона объекта
+    может дать две вершины, а шумная сторона — десяток. Площадной центроид
+    по формуле «шнуровки» от плотности вершин не зависит.
+    """
+    points = np.asarray(points_xy, dtype=float)
+    if points.ndim != 2 or points.shape[1:] != (2,) or len(points) < 3:
+        raise ValueError("полигон должен иметь форму (N>=3, 2)")
+    if not np.isfinite(points).all():
+        raise ValueError("полигон должен содержать только конечные координаты")
+
+    x0, y0 = points[:, 0], points[:, 1]
+    x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+    cross = x0 * y1 - x1 * y0
+    area_twice = float(np.sum(cross))
+    scale = max(float(np.ptp(points, axis=0).max()), 1.0)
+    if abs(area_twice) <= np.finfo(float).eps * scale * scale:
+        raise ValueError("площадь полигона равна нулю")
+    return np.array([
+        np.sum((x0 + x1) * cross),
+        np.sum((y0 + y1) * cross),
+    ], dtype=float) / (3.0 * area_twice)
+
+
 def convex_angular_segments_2d(
     points_xy: np.ndarray, pivot: np.ndarray, n_segments: int = 10,
     max_vertices_per_segment: int | None = 8, hub_radius_frac: float = 0.1,
@@ -368,3 +402,199 @@ def squircle(r: float = 1.0, power: float = 4.0, n: int = 200) -> np.ndarray:
     x = np.sign(ct) * np.abs(ct) ** (2.0 / power) * r
     y = np.sign(st) * np.abs(st) ** (2.0 / power) * r
     return np.stack([x, y], axis=1)
+
+
+# --- Точное выпуклое разбиение невыпуклого силуэта -------------------------
+
+
+def _signed_area(poly: np.ndarray) -> float:
+    x, y = poly[:, 0], poly[:, 1]
+    return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+
+def _as_ccw(poly: np.ndarray) -> np.ndarray:
+    return poly[::-1].copy() if _signed_area(poly) < 0 else np.asarray(poly, float).copy()
+
+
+def _validated_simple_polygon(poly: np.ndarray) -> np.ndarray:
+    points = np.asarray(poly, dtype=float)
+    if points.ndim != 2 or points.shape[1:] != (2,) or len(points) < 3:
+        raise ValueError("полигон должен иметь форму (N>=3, 2)")
+    if not np.isfinite(points).all():
+        raise ValueError("полигон должен содержать только конечные координаты")
+    shape = Polygon(points)
+    if not shape.is_valid or shape.area <= 1e-12:
+        raise ValueError(
+            "полигон должен быть простым, без самопересечений, и иметь "
+            "ненулевую площадь"
+        )
+    return _as_ccw(points)
+
+
+def _point_in_triangle(p, a, b, c, eps: float = 1e-12) -> bool:
+    d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1])
+    d2 = (p[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (p[1] - c[1])
+    d3 = (p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])
+    has_neg = (d1 < -eps) or (d2 < -eps) or (d3 < -eps)
+    has_pos = (d1 > eps) or (d2 > eps) or (d3 > eps)
+    return not (has_neg and has_pos)
+
+
+def triangulate_simple_polygon(poly: np.ndarray) -> list[np.ndarray]:
+    """Триангуляция простого (без самопересечений и дырок) многоугольника.
+
+    Ушное отсечение: на каждом шаге ищется «ухо» — выпуклая вершина, внутрь
+    треугольника которой не попадает ни одна отражательная вершина. Работает
+    для невыпуклых контуров, в отличие от триангуляции Делоне, которая
+    заполнила бы выпуклую оболочку и «залила» вогнутость серпа.
+    """
+    poly = _validated_simple_polygon(poly)
+    idx = list(range(len(poly)))
+    triangles: list[np.ndarray] = []
+    guard = 0
+    while len(idx) > 3 and guard < 10 * len(poly) ** 2:
+        guard += 1
+        ear_found = False
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = poly[i0], poly[i1], poly[i2]
+            # Выпуклость вершины при обходе CCW.
+            if (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]) <= 0:
+                continue
+            if any(
+                j not in (i0, i1, i2) and _point_in_triangle(poly[j], a, b, c)
+                for j in idx
+            ):
+                continue
+            triangles.append(np.array([a, b, c]))
+            idx.pop(k)
+            ear_found = True
+            break
+        if not ear_found:
+            raise ValueError(
+                "не удалось точно триангулировать полигон: проверьте "
+                "самопересечения и вырожденные рёбра"
+            )
+    if len(idx) == 3:
+        triangles.append(poly[idx])
+    expected_area = abs(_signed_area(poly))
+    triangles_area = sum(abs(_signed_area(triangle)) for triangle in triangles)
+    tolerance = max(1e-12, 1e-9 * expected_area)
+    if len(triangles) != len(poly) - 2 or abs(triangles_area - expected_area) > tolerance:
+        raise ValueError("триангуляция не покрывает исходный полигон точно")
+    return triangles
+
+
+def _is_convex_ccw(poly: np.ndarray, eps: float = 1e-12) -> bool:
+    n = len(poly)
+    if n < 3:
+        return False
+    for i in range(n):
+        a, b, c = poly[i - 1], poly[i], poly[(i + 1) % n]
+        if (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]) < -eps:
+            return False
+    return True
+
+
+def _try_merge(p: np.ndarray, q: np.ndarray, tol: float = 1e-9):
+    """Слить два полигона по общему ребру, если результат выпуклый."""
+    for i in range(len(p)):
+        a1, a2 = p[i], p[(i + 1) % len(p)]
+        for j in range(len(q)):
+            b1, b2 = q[j], q[(j + 1) % len(q)]
+            # Общее ребро проходится в противоположных направлениях.
+            if np.allclose(a1, b2, atol=tol) and np.allclose(a2, b1, atol=tol):
+                merged = np.array(
+                    [p[(i + 1 + k) % len(p)] for k in range(len(p))]
+                    + [q[(j + 1 + k) % len(q)] for k in range(1, len(q) - 1)]
+                )
+                # Убрать подряд идущие дубликаты.
+                keep = [0] + [
+                    k for k in range(1, len(merged))
+                    if not np.allclose(merged[k], merged[k - 1], atol=tol)
+                ]
+                merged = merged[keep]
+                if len(merged) >= 3 and _is_convex_ccw(merged):
+                    return merged
+    return None
+
+
+def convex_decomposition_2d(
+    poly: np.ndarray, max_pieces: int | None = 64,
+) -> list[np.ndarray]:
+    """Разбить простой многоугольник на выпуклые части без потери площади.
+
+    Сначала выполняется ушная триангуляция, затем соседние куски жадно
+    сливаются, пока результат остаётся выпуклым. После операции явно
+    проверяется площадь. ``max_pieces`` — только защитный предел: функция
+    никогда не отбрасывает хвост геометрии молча, а завершает работу ошибкой.
+
+    Зачем точно, а не веером угловых секторов (``convex_angular_segments_2d``):
+    силуэт ковша — вогнутый серп, и его выпуклая оболочка больше истинной
+    площади в 10 раз (замерено на ``covsh_less_m.stl``). Веер секторов был
+    компромиссом и сохранял ~130% площади; здесь остаётся ровно исходная
+    фигура, поэтому модель контакта перестаёт «видеть» материал там, где его
+    нет.
+    """
+    poly = _validated_simple_polygon(poly)
+    if _is_convex_ccw(poly):
+        return [poly]
+    pieces = triangulate_simple_polygon(poly)
+    merged = True
+    while merged and len(pieces) > 1:
+        merged = False
+        for i in range(len(pieces)):
+            for j in range(i + 1, len(pieces)):
+                m = _try_merge(pieces[i], pieces[j])
+                if m is not None:
+                    pieces = [
+                        pieces[k] for k in range(len(pieces)) if k not in (i, j)
+                    ] + [m]
+                    merged = True
+                    break
+            if merged:
+                break
+    expected_area = abs(_signed_area(poly))
+    pieces_area = sum(abs(_signed_area(piece)) for piece in pieces)
+    tolerance = max(1e-12, 1e-9 * expected_area)
+    if abs(pieces_area - expected_area) > tolerance:
+        raise ValueError("выпуклое разбиение потеряло часть исходной площади")
+    if max_pieces is not None and len(pieces) > int(max_pieces):
+        raise ValueError(
+            f"для точного разбиения требуется {len(pieces)} частей, "
+            f"а max_pieces={int(max_pieces)}"
+        )
+    return pieces
+
+
+def silhouette_from_mesh_2d(
+    vertices: np.ndarray, faces: np.ndarray, simplify_tol_m: float = 0.001,
+) -> np.ndarray:
+    """Истинный 2D-силуэт меша (XY-проекция) как простой многоугольник.
+
+    Объединяет проекции всех треугольников, берёт крупнейшую компоненту,
+    заполняет отверстия и упрощает контур.
+
+    Отверстия заполняются осознанно: у реального ковша это крепёжное
+    отверстие 12x12 мм (1.68% площади) внутри сплошного материала — товар
+    туда попасть не может, а для модели контакта дырка внутри тела означала
+    бы ложную возможность «пройти насквозь».
+
+    ``simplify_tol_m`` убирает тесселяционный шум меша: 235 вершин исходного
+    контура сводятся к ~39 при сохранении площади в пределах 0.3%.
+    """
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    tris = [
+        Polygon(t) for t in np.asarray(vertices)[np.asarray(faces)][:, :, :2]
+        if Polygon(t).area > 1e-12
+    ]
+    if not tris:
+        raise ValueError("меш не даёт ни одного невырожденного треугольника в XY")
+    union = unary_union(tris)
+    body = union if union.geom_type == "Polygon" else max(union.geoms, key=lambda p: p.area)
+    body = Polygon(body.exterior)
+    if simplify_tol_m > 0:
+        body = body.simplify(simplify_tol_m, preserve_topology=True)
+    return np.asarray(body.exterior.coords, dtype=float)[:-1]

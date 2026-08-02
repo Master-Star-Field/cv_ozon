@@ -23,8 +23,8 @@ sysid — из смещений вида ``source_y = tray_y - 0.32``. Это г
       "geometry_version": 1,
       "belts": [
         {"id": "main", "def": "CONV_MAIN",
-         "footprint_local": [[-2.3125,-0.26],[2.3125,-0.26],
-                             [2.3125,0.26],[-2.3125,0.26]],
+         "footprint_local": [[-2.3635,-0.26],[2.3635,-0.26],
+                             [2.3635,0.26],[-2.3635,0.26]],
          "velocity_local_m_s": [1.0, 0.0],
          "centerline_local": [[-2.3125,0.0],[2.3125,0.0]]}
       ]
@@ -42,7 +42,7 @@ sysid — из смещений вида ``source_y = tray_y - 0.32``. Это г
 Защита от расхождения
 ---------------------
 Manifest живёт в мире, а физические размеры — в полях PROTO (``MvpTrack``:
-``halfWheelDistance``, ``width``). Это два места, поэтому загрузчик СВЕРЯЕТ
+``halfWheelDistance``, ``wheelRadius``, ``width``). Это два места, поэтому загрузчик СВЕРЯЕТ
 их и падает при расхождении (``validate=True`` по умолчанию). Без проверки
 манифест рано или поздно разъехался бы с физикой молча — ровно тот класс
 ошибок, который в этом проекте уже стоил нескольких дней отладки.
@@ -102,31 +102,83 @@ def transform_vector(vector_local: np.ndarray, pose) -> np.ndarray:
 def _validate_footprint(belt_id: str, track_node, footprint_local: np.ndarray) -> None:
     """Сверить manifest с фактическими полями ``MvpTrack``.
 
-    Полотно ``MvpTrack`` — прямоугольник ``2*halfWheelDistance`` вдоль
-    локальной X на ``width`` вдоль локальной Y. Если manifest говорит иное,
+    Полный footprint ``MvpTrack`` имеет длину
+    ``2*(halfWheelDistance + wheelRadius)`` вдоль локальной X и ``width``
+    вдоль локальной Y. Прямые ветви заканчиваются на осях барабанов, но
+    крайние цилиндры физически продолжают опору ещё на ``wheelRadius``.
+    Если manifest говорит иное,
     дальше считать нельзя: модель будет проверяться не на той геометрии,
     которая физически исполняется.
     """
     half_field = track_node.getField("halfWheelDistance")
+    radius_field = track_node.getField("wheelRadius")
     width_field = track_node.getField("width")
-    if half_field is None or width_field is None:
+    if half_field is None or radius_field is None or width_field is None:
         return  # не MvpTrack — сверять нечего, доверяем manifest'у
     half = float(half_field.getSFFloat())
+    radius = float(radius_field.getSFFloat())
     width = float(width_field.getSFFloat())
 
     lo = footprint_local.min(axis=0)
     hi = footprint_local.max(axis=0)
-    expected_lo = np.array([-half, -0.5 * width])
-    expected_hi = np.array([half, 0.5 * width])
+    extent = half + radius
+    expected_lo = np.array([-extent, -0.5 * width])
+    expected_hi = np.array([extent, 0.5 * width])
     if (np.abs(lo - expected_lo) > _VALIDATE_TOL_M).any() or (
         np.abs(hi - expected_hi) > _VALIDATE_TOL_M
     ).any():
         raise ValueError(
             f"полотно {belt_id!r}: manifest расходится с полями PROTO. "
             f"manifest x∈[{lo[0]:.4f},{hi[0]:.4f}] y∈[{lo[1]:.4f},{hi[1]:.4f}], "
-            f"а halfWheelDistance={half:.4f}, width={width:.4f} дают "
-            f"x∈[{-half:.4f},{half:.4f}] y∈[{-0.5*width:.4f},{0.5*width:.4f}]"
+            f"а halfWheelDistance={half:.4f}, wheelRadius={radius:.4f}, "
+            f"width={width:.4f} дают x∈[{-extent:.4f},{extent:.4f}] "
+            f"y∈[{-0.5*width:.4f},{0.5*width:.4f}]"
         )
+
+
+def _find_belt_node(supervisor, system, belt_def: str):
+    """Найти узел полотна по DEF, объявленному ВНУТРИ PROTO.
+
+    ``getFromProtoDef`` работает только на PROTO-экземпляре. Узел, несущий
+    manifest (``CONVEYOR_SYSTEM``), — это обычный ``Robot`` из мира, а сам
+    PROTO лежит у него в children, поэтому вызывать надо на потомке. Порядок
+    поиска: обычный DEF мира -> сам узел, если он PROTO -> его потомки.
+    """
+    node = supervisor.getFromDef(belt_def)
+    if node is not None:
+        return node
+
+    candidates = [system]
+    children = system.getField("children")
+    if children is not None:
+        candidates += [
+            children.getMFNode(i) for i in range(children.getCount())
+        ]
+    for cand in candidates:
+        if cand is None or not _is_proto_instance(cand):
+            continue
+        try:
+            found = cand.getFromProtoDef(belt_def)
+        except Exception:
+            continue
+        if found is not None:
+            return found
+    return None
+
+
+def _is_proto_instance(node) -> bool:
+    """Является ли узел экземпляром PROTO.
+
+    У PROTO-экземпляра тип — имя самого PROTO, а базовый тип — узел, которым
+    он раскрывается (``MvpConveyorSystem`` -> ``Pose``). У обычного узла они
+    совпадают. Проверка нужна, чтобы не звать ``getFromProtoDef`` на
+    не-PROTO: Webots в этом случае пишет ошибку в stderr, хотя возвращает
+    None и работать не мешает.
+    """
+    try:
+        return node.getTypeName() != node.getBaseTypeName()
+    except Exception:
+        return False
 
 
 def conveyor_geometry_from_world(
@@ -152,11 +204,7 @@ def conveyor_geometry_from_world(
     belts: dict[str, BeltGeometry] = {}
     for spec in metadata["belts"]:
         belt_id, belt_def = str(spec["id"]), str(spec["def"])
-        # DEF полотна объявлен ВНУТРИ PROTO, поэтому ищем через
-        # getFromProtoDef на экземпляре системы, а не глобальным getFromDef.
-        node = system.getFromProtoDef(belt_def)
-        if node is None:
-            node = supervisor.getFromDef(belt_def)
+        node = _find_belt_node(supervisor, system, belt_def)
         if node is None:
             raise RuntimeError(f"полотно {belt_id!r}: не найден DEF {belt_def!r}")
 

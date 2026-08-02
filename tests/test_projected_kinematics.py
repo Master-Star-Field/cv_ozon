@@ -159,6 +159,29 @@ def test_signed_gap_negative_when_penetrating():
     assert normal[0] == pytest.approx(-1.0, abs=1e-9)
 
 
+def test_signed_gap_containment_uses_translation_depth_not_overlap_length():
+    """При вложении глубина — путь до выхода, а не длина малого интервала."""
+    prod = _rect(0.5, 0.0, 0.2, 0.1)       # x=[0.3, 0.7]
+    tray = _rect(0.0, 0.0, 1.0, 0.8)       # x=[-1.0, 1.0]
+    gap, normal, p_prod, p_tray = pk.signed_polygon_gap(prod, tray)
+    # Ближайший выход направо: левая грань товара 0.3 должна пройти x=1.0.
+    assert gap == pytest.approx(-0.7)
+    assert normal == pytest.approx([1.0, 0.0], abs=1e-12)
+    assert p_prod[0] == pytest.approx(0.3)
+    assert p_tray[0] == pytest.approx(1.0)
+
+
+def test_signed_gap_touch_has_sat_normal_from_tray_to_product():
+    """Точное касание не должно получать произвольную нормаль [1, 0]."""
+    prod = _rect(0.0, 0.0, 0.1, 0.1)
+    tray = _rect(0.2, 0.0, 0.1, 0.1)
+    gap, normal, p_prod, p_tray = pk.signed_polygon_gap(prod, tray)
+    assert gap == pytest.approx(0.0, abs=1e-12)
+    assert normal == pytest.approx([-1.0, 0.0], abs=1e-12)
+    assert p_prod[0] == pytest.approx(0.1)
+    assert p_tray[0] == pytest.approx(0.1)
+
+
 # --- QP ----------------------------------------------------------------------
 
 
@@ -230,3 +253,44 @@ def test_model_step_is_deterministic_and_finite():
     b = m.step(node, contour, pose, 0.5, 2.0, 0.02)
     assert (a.x, a.y, a.yaw) == (b.x, b.y, b.yaw)
     assert all(math.isfinite(v) for v in (a.x, a.y, a.yaw))
+
+
+def test_state_step_preserves_explicit_twist_in_gap_between_belts():
+    """Без площади опоры состояние продолжает входную скорость, не падает."""
+    source = _belt(_rect(-1.0, 0.0, 0.35, 1.0), [1.0, 0.0])
+    target = _belt(_rect(+1.0, 0.0, 0.35, 1.0), [0.0, 1.0])
+    node = pk.KinematicNode(
+        belts=(source, target), source_index=0, target_index=1,
+        tray_pivot=np.zeros(2), tray_parts_local=(),
+        angle_limits=(0.0, math.pi),
+    )
+    contour = _rect(0.0, 0.0, 0.1, 0.1)
+    state = pk.KinematicState(
+        pose=pk.Pose2D(0.0, 0.0, 0.2),
+        twist=(0.7, -0.25, 0.4),
+    )
+    out = pk.ProjectedKinematicModel().step_state(
+        node, contour, state, tray_angle=0.0, tray_omega=0.0, dt=0.05,
+    )
+    assert out.pose.x == pytest.approx(0.035)
+    assert out.pose.y == pytest.approx(-0.0125)
+    assert out.pose.yaw == pytest.approx(0.22)
+    assert out.twist == pytest.approx(state.twist)
+
+
+def test_pose_only_step_has_finite_source_velocity_fallback_in_gap():
+    """Старый API остаётся устойчивым, но state API предпочтителен."""
+    source = _belt(_rect(-1.0, 0.0, 0.35, 1.0), [0.8, 0.1])
+    target = _belt(_rect(+1.0, 0.0, 0.35, 1.0), [0.0, 1.0])
+    node = pk.KinematicNode(
+        belts=(source, target), source_index=0, target_index=1,
+        tray_pivot=np.zeros(2), tray_parts_local=(),
+        angle_limits=(0.0, math.pi),
+    )
+    out = pk.ProjectedKinematicModel().step(
+        node, _rect(0.0, 0.0, 0.1, 0.1), pk.Pose2D(0.0, 0.0, 0.0),
+        tray_angle=0.0, tray_omega=0.0, dt=0.1,
+    )
+    assert out.x == pytest.approx(0.08)
+    assert out.y == pytest.approx(0.01)
+    assert out.yaw == pytest.approx(0.0, abs=1e-12)

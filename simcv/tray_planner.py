@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import geometry
+from . import geometry, poly2d
 
 # Реэкспорт: и ковш лотка (ниже), и контур товара (simcv.estimate) сводятся
 # к одному и тому же упрощённому выпуклому полигону — единая реализация в
@@ -36,7 +36,22 @@ convex_hull_2d = geometry.convex_hull_2d
 # подбор констант можно было проверять без Webots, см.
 # scripts/benchmarks/tray_planner_products.py).
 CONTROL_PERIOD_S = 0.1          # такт пересчёта плана MPC
-ROLLOUT_DT = 0.02               # верхняя граница шага прогона (см. plan(): фактический выводится из геометрии)
+# Верхняя граница шага прогона. Фактический шаг выводится из геометрии товара
+# (см. plan()), эта константа — только потолок для «толстых» товаров, которым
+# условие непропуска контакта разрешило бы шаг сколь угодно крупный.
+#
+# 0.02 -> 0.015 после того, как плоская лопатка (один выпуклый прямоугольник
+# вместо 16 частей серпа) и blitting в tray_viz освободили бюджет такта.
+# Замерено на коробке 400x400 при полном такте управления в 100 мс:
+#
+#   потолок   шаг     шагов   plan()   + отрисовка
+#   0.0200   0.0200    149     56 мс      62 мс
+#   0.0150   0.0150    199     75 мс      80 мс   <- принято
+#   0.0125   0.0125    238     92 мс      98 мс   <- предел, запаса не остаётся
+#   0.0100   0.0100    298    114 мс     120 мс   <- выход за такт
+#
+# До этих правок тот же случай стоил 212 мс на plan() и 50 мс на отрисовку.
+ROLLOUT_DT = 0.015
 ROLLOUT_DT_MIN = 0.005          # нижняя граница — защита бюджета такта для очень тонких товаров
 # Доля характерного размера товара, которую кромке ковша позволено пройти за
 # один шаг прогона (условие непропуска контакта, аналог CCD). 0.2 подобрано
@@ -83,8 +98,8 @@ class SortingNode:
     target_centerline_x: float
     target_y_range: tuple[float, float]        # (near, far) вдоль хода принимающей ветки
     source_centerline_y: float                 # Y исходной (главной) ленты
-    source_x_range: tuple[float, float]         # (near, far) вдоль хода исходной ленты — окно вокруг лотка
-    belt_width_m: float
+    source_x_range: tuple[float, float]         # полный физический диапазон исходной ленты вдоль X
+    belt_width_m: float                        # ширина исходной ленты
     safe_margin_m: float
     tray_pivot: tuple[float, float]
     # Точное выпуклое разбиение XY-силуэта физического STL ковша при угле 0.
@@ -94,6 +109,7 @@ class SortingNode:
     angle_limits: tuple[float, float]           # (rest_angle, deploy_angle), рад
     target_velocity: tuple[float, float]        # м/с, вектор принимающей ветки
     source_velocity: tuple[float, float]        # м/с, вектор исходной ленты
+    target_belt_width_m: float | None = None     # ширина ветки; None = как у source
     angular_rate_max: float = 4.0                # рад/с — maxVelocity мотора
     angular_acceleration: float = 10.0           # рад/с² — hingeAcceleration мотора (для честного t_max в plan())
     # Эмпирический коэффициент поворота сохранён только внутри legacy-
@@ -109,9 +125,17 @@ class SortingNode:
     # скорость хода ``omega_max`` (см. ``plan``).
 
     @property
+    def target_width_m(self) -> float:
+        """Фактическая ширина принимающей ветки."""
+        return float(
+            self.belt_width_m
+            if self.target_belt_width_m is None else self.target_belt_width_m
+        )
+
+    @property
     def safe_polygon(self) -> np.ndarray:
         """Прямоугольник безопасной зоны (с запасом от края) в мировых XY."""
-        half_w = 0.5 * self.belt_width_m - self.safe_margin_m
+        half_w = 0.5 * self.target_width_m - self.safe_margin_m
         near, far = self.target_y_range
         near = near + self.safe_margin_m
         far = far - self.safe_margin_m
@@ -125,7 +149,7 @@ class SortingNode:
         """Полная ширина принимающей дорожки, без запаса — для события
         «доехал» (rollout), не для качества центрирования (для этого —
         ``safe_polygon``)."""
-        half_w = 0.5 * self.belt_width_m
+        half_w = 0.5 * self.target_width_m
         near, far = self.target_y_range
         x0, x1 = self.target_centerline_x - half_w, self.target_centerline_x + half_w
         return np.array(
@@ -134,8 +158,7 @@ class SortingNode:
 
     @property
     def source_polygon(self) -> np.ndarray:
-        """Окно исходной ленты у лотка — для события «покинул исходную
-        ленту» (диагностика застревания в стыке, не критерий качества)."""
+        """Полный footprint исходной ленты для расчёта опоры товара."""
         half_w = 0.5 * self.belt_width_m
         x0, x1 = self.source_x_range
         y0, y1 = self.source_centerline_y - half_w, self.source_centerline_y + half_w
@@ -220,37 +243,12 @@ class PlanResult:
 
 
 # --- Геометрические примитивы (векторизованы по батчу B кандидатов) --------
+# Сами примитивы вынесены в simcv.poly2d — общая реализация с
+# simcv.projected_kinematics (одиночный случай = батч размера 1).
 
-
-def _product_polygon(center: np.ndarray, yaw: np.ndarray, contour: np.ndarray) -> np.ndarray:
-    """Полигон товара в мировых XY. center: (B,2), yaw: (B,), contour: (M,2) — общий локальный контур на весь батч."""
-    c, s = np.cos(yaw), np.sin(yaw)
-    rot = np.stack([
-        np.stack([c, -s], axis=-1),
-        np.stack([s, c], axis=-1),
-    ], axis=1)  # (B,2,2)
-    return np.matmul(contour, rot.transpose(0, 2, 1)) + center[:, None, :]
-
-
-def _rotate_polygon(poly_local: np.ndarray, pivot, angle: np.ndarray) -> np.ndarray:
-    """poly_local: (N,2) вокруг pivot на угол angle: (B,) -> (B,N,2)."""
-    c, s = np.cos(angle), np.sin(angle)
-    rot = np.stack([
-        np.stack([c, -s], axis=-1),
-        np.stack([s, c], axis=-1),
-    ], axis=1)  # (B,2,2)
-    pivot = np.asarray(pivot, dtype=float)
-    return np.matmul(poly_local, rot.transpose(0, 2, 1)) + pivot
-
-
-def _edge_normals(poly: np.ndarray) -> np.ndarray:
-    """Единичные нормали рёбер выпуклого полигона. poly: (B,N,2) -> (B,N,2)."""
-    nxt = np.roll(poly, -1, axis=1)
-    edge = nxt - poly
-    normal = np.stack([-edge[..., 1], edge[..., 0]], axis=-1)
-    norm = np.linalg.norm(normal, axis=-1, keepdims=True)
-    norm = np.where(norm < 1e-12, 1.0, norm)
-    return normal / norm
+_product_polygon = poly2d.product_polygon_batch
+_rotate_polygon = poly2d.rotate_polygon_batch
+_edge_normals = poly2d.edge_normals_batch
 
 
 def _sat_mtv(poly_a: np.ndarray, poly_b: np.ndarray):
@@ -684,7 +682,8 @@ def contour_quadrature(contour: np.ndarray, target_samples: int = 24) -> np.ndar
 def belt_twist_batch(
     center: np.ndarray, yaw: np.ndarray, samples_local: np.ndarray,
     belt_rects: list[np.ndarray], belt_velocities: list[np.ndarray],
-) -> np.ndarray:
+    return_support: bool = False,
+):
     r"""Твист товара, наилучшим образом согласованный со скоростями полотен.
 
     .. math::
@@ -710,6 +709,7 @@ def belt_twist_batch(
     center: (B,2), yaw: (B,), samples_local: (S,2) -> твист (B,3).
     """
     batch = center.shape[0]
+
     cos, sin = np.cos(yaw), np.sin(yaw)
     rot = np.stack([
         np.stack([cos, -sin], axis=-1),
@@ -770,7 +770,13 @@ def belt_twist_batch(
     # систему с тремя правыми частями, а не как B систем.
     twist = np.linalg.solve(H, rhs[:, :, None])[:, :, 0]
     # Без опоры вовсе — нулевая скорость, а не деление на почти-ноль.
-    return np.where((W > 0)[:, None], twist, 0.0)
+    twist = np.where((W > 0)[:, None], twist, 0.0)
+    if return_support:
+        # Доля площади товара, реально лежащая на полотнах. У стыка часть
+        # товара повисает над зазором, и это прямо показывает, насколько
+        # модель квазистатической опоры вообще применима к данной позе.
+        return twist, W / samples_local.shape[0]
+    return twist
 
 
 def max_outside_distance(poly: np.ndarray, region: np.ndarray) -> np.ndarray:
@@ -853,6 +859,7 @@ def rollout(
     t_start: np.ndarray, omega: np.ndarray, phi_end: np.ndarray,
     phi0: float | None = None, omega0: float = 0.0,
     max_steps: int = MAX_ROLLOUT_STEPS, dt: float = ROLLOUT_DT, return_path: bool = False,
+    return_support: bool = False,
 ):
     """Векторизованный по батчу кандидатов SE(2)-прогон.
 
@@ -928,6 +935,7 @@ def rollout(
     # кандидаты уже на цели), и неинициализированный хвост попадал бы в
     # диагностическую отрисовку как случайные координаты.
     path = np.full((max_steps, batch, 3), np.nan) if return_path else None
+    min_support = np.ones(batch)
 
     for i in range(max_steps):
         product_r = np.linalg.norm(center - pivot, axis=1)  # (B,)
@@ -960,9 +968,16 @@ def rollout(
         # дорожку» от одного касательного задевания ковшом (наблюдалось в
         # живом прогоне). Здесь же вклад ленты пропорционален реальной
         # опоре, а несимметричная опора на стыке сама даёт разворот.
-        twist = belt_twist_batch(
-            center, yaw, samples_local, belt_rects, belt_velocities,
-        )
+        if return_support:
+            twist, support = belt_twist_batch(
+                center, yaw, samples_local, belt_rects, belt_velocities,
+                return_support=True,
+            )
+            min_support = np.minimum(min_support, support)
+        else:
+            twist = belt_twist_batch(
+                center, yaw, samples_local, belt_rects, belt_velocities,
+            )
         center = center + twist[:, :2] * dt
         yaw = yaw + twist[:, 2] * dt
         if return_path:
@@ -985,9 +1000,12 @@ def rollout(
     off_source = max_outside_distance(final_rect, source_poly) > 1e-6
     stuck_junction = (~on_target) & off_source
 
+    result = (final_center, final_yaw, on_target, stuck_junction, elapsed_steps)
     if return_path:
-        return final_center, final_yaw, on_target, stuck_junction, elapsed_steps, path
-    return final_center, final_yaw, on_target, stuck_junction, elapsed_steps
+        result = result + (path,)
+    if return_support:
+        result = result + (min_support,)
+    return result
 
 
 def cost(
@@ -1116,9 +1134,9 @@ def plan(
     omega = W.ravel()
     phi_end = E.ravel()
 
-    center, yaw, on_target, stuck, elapsed = rollout(
+    center, yaw, on_target, stuck, elapsed, path = rollout(
         node, product, t_start, omega, phi_end, phi0=phi0, omega0=omega0,
-        max_steps=max_steps, dt=dt,
+        max_steps=max_steps, dt=dt, return_path=True,
     )
     j, out_area = cost(
         node, center, yaw, product.contour, stuck, elapsed, dt, weights=weights,
@@ -1147,18 +1165,21 @@ def plan(
             phi_end=float(phi_end[i]), phi0=phi0, omega0=omega0,
         )
 
+    def _result(best: int, feasible: bool) -> PlanResult:
+        # Траектория победителя вырезается из уже посчитанного батча.
+        # Раньше её пересчитывала визуализация отдельным rollout'ом — прогон
+        # батча из одного кандидата стоил 28 мс (шаги в Python, а не ширина
+        # батча), то есть четверть такта управления уходила на повторение
+        # уже сделанной работы. Копия нужна, чтобы наружу не утекал вид на
+        # весь батч.
+        return PlanResult(
+            params=_params(best), cost=float(j[best]),
+            outside_distance_m=float(out_area[best]), feasible=feasible,
+            diagnostics={**diagnostics, "path": np.array(path[:, best, :])},
+        )
+
     # Допустимость доминирует над стоимостью.
     if is_feasible.any():
         idx = np.flatnonzero(is_feasible)
-        best = int(idx[np.argmin(j[idx])])
-        return PlanResult(
-            params=_params(best), cost=float(j[best]),
-            outside_distance_m=float(out_area[best]), feasible=True,
-            diagnostics=diagnostics,
-        )
-    best = int(np.argmin(j))
-    return PlanResult(
-        params=_params(best), cost=float(j[best]),
-        outside_distance_m=float(out_area[best]), feasible=False,
-        diagnostics=diagnostics,
-    )
+        return _result(int(idx[np.argmin(j[idx])]), True)
+    return _result(int(np.argmin(j)), False)

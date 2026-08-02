@@ -36,6 +36,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import tray_planner as tp
+from .geometry import wrap_angle as _wrap_pi
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ class RolloutModel:
         tray_angle: float,
         tray_omega: float,
         dt: float,
+        initial_twist: np.ndarray | None = None,
     ) -> Pose2D:
         """Один шаг: где окажется товар через ``dt`` секунд.
 
@@ -79,6 +81,11 @@ class RolloutModel:
         ``tray_angle`` — угол ковша В НАЧАЛЕ шага, ``tray_omega`` — его
         угловая скорость на этом шаге (ковш за шаг доворачивает на
         ``tray_omega * dt``).
+
+        ``initial_twist`` — измеренная или перенесённая с предыдущего шага
+        скорость ``(vx, vy, yaw_rate)``. Она обязательна для физически
+        определённого движения в зазоре без опоры; модели, которым скорость
+        не нужна, вправе её игнорировать.
         """
         raise NotImplementedError
 
@@ -101,6 +108,7 @@ class LegacyModel(RolloutModel):
         tray_angle: float,
         tray_omega: float,
         dt: float,
+        initial_twist: np.ndarray | None = None,
     ) -> Pose2D:
         center = np.array([[pose.x, pose.y]], dtype=float)
         yaw = np.array([pose.yaw], dtype=float)
@@ -170,11 +178,6 @@ def prediction_errors(pred: Pose2D, truth: Pose2D, start: Pose2D) -> dict:
     }
 
 
-def _wrap_pi(a: float) -> float:
-    """Привести угол к (-pi, pi] — иначе разность около ±pi даёт мусор."""
-    return float((a + np.pi) % (2.0 * np.pi) - np.pi)
-
-
 class ProjectedModel(RolloutModel):
     """Адаптер ``projected_kinematics.ProjectedKinematicModel`` под общий
     интерфейс — чтобы стенд сравнивал модели, ничего не зная про их устройство.
@@ -201,11 +204,13 @@ class ProjectedModel(RolloutModel):
         tray_angle: float,
         tray_omega: float,
         dt: float,
+        initial_twist: np.ndarray | None = None,
     ) -> Pose2D:
         out = self._impl.step(
             self._node, contour,
             self._pk.Pose2D(pose.x, pose.y, pose.yaw),
             tray_angle, tray_omega, dt,
+            initial_twist=initial_twist,
         )
         return Pose2D(out.x, out.y, out.yaw)
 

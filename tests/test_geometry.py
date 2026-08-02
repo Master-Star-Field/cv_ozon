@@ -1,5 +1,6 @@
 """Юнит-тесты критерия K = r/R на синтетических фигурах."""
 import numpy as np
+import pytest
 from shapely.geometry import Polygon
 
 from simcv import geometry as g
@@ -58,3 +59,53 @@ def test_fast_certificates_avoid_raster():
     assert circle.lower_bound > g.K_THRESHOLD
     assert square.method == "upper_certificate"
     assert square.upper_bound <= g.K_THRESHOLD
+
+
+def test_concave_decomposition_preserves_exact_area_and_convexity():
+    l_shape = np.array([
+        [0.0, 0.0], [3.0, 0.0], [3.0, 1.0],
+        [1.0, 1.0], [1.0, 3.0], [0.0, 3.0],
+    ])
+    parts = g.convex_decomposition_2d(l_shape)
+    assert len(parts) >= 2
+    assert sum(Polygon(part).area for part in parts) == pytest.approx(
+        Polygon(l_shape).area, rel=1e-10, abs=1e-12,
+    )
+    assert all(Polygon(part).equals(Polygon(part).convex_hull) for part in parts)
+
+
+def test_decomposition_limit_fails_instead_of_dropping_geometry():
+    l_shape = np.array([
+        [0.0, 0.0], [3.0, 0.0], [3.0, 1.0],
+        [1.0, 1.0], [1.0, 3.0], [0.0, 3.0],
+    ])
+    with pytest.raises(ValueError, match="точного разбиения"):
+        g.convex_decomposition_2d(l_shape, max_pieces=1)
+
+
+def test_self_intersecting_polygon_is_rejected():
+    bow_tie = np.array([
+        [0.0, 0.0], [1.0, 1.0], [0.0, 1.0], [1.0, 0.0],
+    ])
+    with pytest.raises(ValueError, match="самопересечений"):
+        g.convex_decomposition_2d(bow_tie)
+
+
+def test_mesh_silhouette_unions_triangle_projections_without_convex_fill():
+    # Три квадрата образуют ту же невыпуклую L-фигуру; каждый квадрат задан
+    # двумя треугольниками, как в реальном STL.
+    vertices = np.array([
+        [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+        [1, 0, 0], [2, 0, 0], [2, 1, 0], [1, 1, 0],
+        [0, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0],
+    ], dtype=float)
+    faces = np.array([
+        [0, 1, 2], [0, 2, 3],
+        [4, 5, 6], [4, 6, 7],
+        [8, 9, 10], [8, 10, 11],
+    ])
+    silhouette = g.silhouette_from_mesh_2d(
+        vertices, faces, simplify_tol_m=0.0,
+    )
+    assert Polygon(silhouette).area == pytest.approx(3.0)
+    assert Polygon(silhouette).area < Polygon(silhouette).convex_hull.area

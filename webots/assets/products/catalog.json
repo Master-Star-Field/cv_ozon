@@ -1,6 +1,6 @@
 {
   "bottle": {
-    "source": "data\\Stl\\Бутылка.stl",
+    "source": "data/Stl/Бутылка.stl",
     "bounds_m": [
       [
         -0.0456177,
@@ -42,7 +42,7 @@
     ]
   },
   "box_300_200_200": {
-    "source": "data\\Stl\\Короб 300х200х200.stl",
+    "source": "data/Stl/Короб 300х200х200.stl",
     "bounds_m": [
       [
         -0.1505,
@@ -84,7 +84,7 @@
     ]
   },
   "box_400_400_300": {
-    "source": "data\\Stl\\Короб 400х400х300.stl",
+    "source": "data/Stl/Короб 400х400х300.stl",
     "bounds_m": [
       [
         -0.2005,
@@ -126,7 +126,7 @@
     ]
   },
   "lunchbox": {
-    "source": "data\\Stl\\ЛанчБокс.stl",
+    "source": "data/Stl/ЛанчБокс.stl",
     "bounds_m": [
       [
         -0.1004976,
@@ -168,7 +168,7 @@
     ]
   },
   "bag": {
-    "source": "data\\Stl\\Мешок.stl",
+    "source": "data/Stl/Мешок.stl",
     "bounds_m": [
       [
         -0.0889809,
@@ -210,7 +210,7 @@
     ]
   },
   "detergent": {
-    "source": "data\\Stl\\Моющее средство.STL",
+    "source": "data/Stl/Моющее средство.STL",
     "bounds_m": [
       [
         -0.1318496,
@@ -252,7 +252,7 @@
     ]
   },
   "pouf": {
-    "source": "data\\Stl\\Пуфик.stl",
+    "source": "data/Stl/Пуфик.stl",
     "bounds_m": [
       [
         -0.2444523,
@@ -294,7 +294,7 @@
     ]
   },
   "handle": {
-    "source": "data\\Stl\\Ручка.stl",
+    "source": "data/Stl/Ручка.stl",
     "bounds_m": [
       [
         -0.0065674,
@@ -336,7 +336,7 @@
     ]
   },
   "plate": {
-    "source": "data\\Stl\\Тарелка.stl",
+    "source": "data/Stl/Тарелка.stl",
     "bounds_m": [
       [
         -0.1047555,
@@ -378,7 +378,7 @@
     ]
   },
   "cylinder": {
-    "source": "data\\Stl\\Цилиндр.stl",
+    "source": "data/Stl/Цилиндр.stl",
     "bounds_m": [
       [
         -0.2175,
@@ -420,7 +420,7 @@
     ]
   },
   "helmet": {
-    "source": "data\\Stl\\Шлем.stl",
+    "source": "data/Stl/Шлем.stl",
     "bounds_m": [
       [
         -0.1397766,

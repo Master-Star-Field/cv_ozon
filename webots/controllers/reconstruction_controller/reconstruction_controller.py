@@ -11,6 +11,7 @@ from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from simcv import config, estimate
+from simcv import config, estimate, tray_protocol
 from simcv.pipeline import heightmap_size_decision, infer_readings
 from simcv.segmentation import BackgroundSegmenter
 from simcv.webots_adapter import (
@@ -37,6 +38,8 @@ from simcv.webots_adapter import (
 )
 
 
+# Подобраны эмпирически на живых прогонах в Webots, формальным расчётом не
+# выведены — при пересмотре сверяться с реальным поведением, а не с формулой.
 CAMERA_PERIOD_MS = 10
 PROFILE_PERIOD_MS = 1
 BACKGROUND_FRAME_COUNT = 10
@@ -270,7 +273,11 @@ class ReconstructionController:
         self.empty_profiles = 0
         self.first_profile_t: float | None = None
         self.last_profile_t: float | None = None
-        self.scan_event: dict[str, float] | None = None
+        self.scan_event: dict[str, object] | None = None
+        self.scan_sequence = 0
+        self.active_scan_id: str | None = None
+        self.active_product_id: str | None = None
+        self.active_product_yaw: float | None = None
         self.step_index = 0
         self._draw_result("ОЖИДАНИЕ", ["Калибровка пустой ленты"])
         self._draw_diagnostic_message(
@@ -296,6 +303,61 @@ class ReconstructionController:
     def _pose_in_rig(self, node) -> tuple[np.ndarray, np.ndarray]:
         pose = np.asarray(node.getPose(self.rig_node), dtype=float).reshape(4, 4)
         return pose[:3, 3], pose[:3, :3]
+
+    @staticmethod
+    def _tracking_id(node) -> str:
+        """Стабильный в пределах запуска Webots идентификатор товара."""
+        name_field = node.getField("name")
+        name = (
+            name_field.getSFString().strip()
+            if name_field is not None else node.getTypeName()
+        )
+        return f"{name or 'product'}#{int(node.getId())}"
+
+    def _associate_product_with_scan(self) -> None:
+        """Связать лазерный проход с ближайшим физическим товаром.
+
+        Это симуляционный эквивалент внешнего tracker ID. Поза используется
+        только для идентификации и преобразования системы координат контура;
+        в RGB/лазерную реконструкцию, классификацию и оценку размеров она не
+        передаётся. В реальной линии эти два поля должен выдавать трекер.
+        """
+        self.scan_sequence += 1
+        self.active_scan_id = str(self.scan_sequence)
+        self.active_product_id = None
+        self.active_product_yaw = None
+
+        profiler_pose = np.asarray(
+            self.profiler_node.getPose(self.conveyor_node), dtype=float,
+        ).reshape(4, 4)
+        laser_xy = profiler_pose[:2, 3]
+        children = self.robot.getRoot().getField("children")
+        candidates = []
+        for index in range(children.getCount()):
+            node = children.getMFNode(index)
+            if node is None or node.getTypeName() != "Product":
+                continue
+            pose = np.asarray(
+                node.getPose(self.conveyor_node), dtype=float,
+            ).reshape(4, 4)
+            # Ближайший к фактической плоскости профилометра товар. Никакой
+            # FIFO и никакой зависимости от порядка узлов мира.
+            distance2 = float(np.sum((pose[:2, 3] - laser_xy) ** 2))
+            candidates.append((distance2, int(node.getId()), node, pose))
+        if not candidates:
+            print(
+                f"[webots] scan_id={self.active_scan_id}: "
+                "tracker не нашёл Product; команда лоткам будет отвергнута"
+            )
+            return
+
+        _, _, node, pose = min(candidates, key=lambda item: (item[0], item[1]))
+        self.active_product_id = self._tracking_id(node)
+        self.active_product_yaw = math.atan2(float(pose[1, 0]), float(pose[0, 0]))
+        print(
+            f"[webots] scan_id={self.active_scan_id}, "
+            f"product_id={self.active_product_id}"
+        )
 
     @property
     def encoder_mm(self) -> float:
@@ -619,8 +681,11 @@ class ReconstructionController:
         )
         reference_encoder = self.conveyor_speed_mm_s * reference_t
         heightmap = self.accumulator.finalize(reference_encoder)
-        # Координаты и время берутся только из показаний профилометра и
-        # энкодера. Поза/меш товара для управления лотком не используются.
+        # Геометрия CV и время берутся только из показаний профилометра и
+        # энкодера. Supervisor-поза ниже служит лишь симуляционным аналогом
+        # внешнего трекера: задаёт product_id и переводит уже измеренный
+        # контур в product_local. В реконструкцию, размеры и класс она не
+        # передаётся; меш товара рабочий тракт также не читает.
         # length_mm/width_mm — одна и та же пара из повёрнутого
         # прямоугольника минимальной площади (тот же вызов, что уже
         # используется для оверлея size_measurement_display в
@@ -632,7 +697,25 @@ class ReconstructionController:
         profiler_pose = np.asarray(
             self.profiler_node.getPose(self.conveyor_node), dtype=float
         ).reshape(4, 4)
+        if self.active_scan_id is None:
+            # Защита для прямого вызова _finish_scan в тестовом/старом мире.
+            self._associate_product_with_scan()
+        product_yaw = (
+            float(self.active_product_yaw)
+            if self.active_product_yaw is not None else 0.0
+        )
+        rig_pose = np.asarray(
+            self.rig_node.getPose(self.conveyor_node), dtype=float,
+        ).reshape(4, 4)
+        rig_yaw = math.atan2(float(rig_pose[1, 0]), float(rig_pose[0, 0]))
+        contour_local_m = tray_protocol.contour_to_product_local(
+            np.asarray(footprint.contour_local_mm, dtype=float) * 0.001,
+            sensor_yaw_world=rig_yaw,
+            product_yaw_world=product_yaw,
+        )
         self.scan_event = {
+            "scan_id": self.active_scan_id,
+            "product_id": self.active_product_id or "",
             "scan_started_s": float(self.first_profile_t),
             "scan_ended_s": float(self.last_profile_t),
             "length_mm": length_mm,
@@ -641,8 +724,12 @@ class ReconstructionController:
             # simcv.tray_planner (v2) использует его как ProductState.contour,
             # чтобы верно отследить поворот от эксцентричного контакта с
             # ковшом (docs/tray_activation_algorithm.md, раздел про v2).
-            # JSON не понимает numpy — сериализуем в список пар [x,y] (мм).
-            "contour_mm": footprint.contour_local_mm.tolist(),
+            # Версия 2: единицы и frame заданы явно. Контур уже переведён из
+            # локальных осей SensorRig в систему товара, поэтому лоток лишь
+            # применяет текущую позу и не поворачивает его повторно.
+            "contour_frame": tray_protocol.CONTOUR_FRAME_PRODUCT_LOCAL,
+            "contour_m": contour_local_m.tolist(),
+            "yaw_rad": product_yaw,
             "speed_mm_s": abs(float(self.conveyor_speed_mm_s)),
             "laser_x_m": float(profiler_pose[0, 3]),
             "direction": float(np.sign(self.transport_direction) or 1.0),
@@ -745,6 +832,9 @@ class ReconstructionController:
         self.first_profile_t = None
         self.last_profile_t = None
         self.scan_event = None
+        self.active_scan_id = None
+        self.active_product_id = None
+        self.active_product_yaw = None
         self.frames.clear()
         self.accumulator.clear()
         self._draw_result("ОЖИДАНИЕ", ["Ожидание следующего товара"])
@@ -768,8 +858,8 @@ class ReconstructionController:
             self.emitter.send(category)
             return
         event = {
-            "type": "laser_decision",
-            "version": 1,
+            "type": tray_protocol.MESSAGE_TYPE,
+            "version": tray_protocol.PROTOCOL_VERSION,
             "category": category,
             "decision_ready_s": float(self.robot.getTime()),
             **self.scan_event,
@@ -822,6 +912,7 @@ class ReconstructionController:
                 if not self.scanning:
                     self.scanning = True
                     self.first_profile_t = now
+                    self._associate_product_with_scan()
                     print(f"[webots] Лазер начал сканирование: t={now:.3f} с")
             elif self.scanning:
                 self.empty_profiles += 1

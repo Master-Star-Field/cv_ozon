@@ -314,8 +314,17 @@ def test_negative_deploy_direction_decreases_angle_with_correct_sign():
     params = tp.TrajectoryParams(
         t_start=0.0, omega=1.0, phi_end=0.0, phi0=np.pi / 2,
     )
+    # Аналитический трапецеидальный профиль: разгон 0.1 с (0.05 рад) плюс
+    # 0.1 с на предельной скорости (0.1 рад) = 0.15 рад.
+    #
+    # Допуск привязан к ШАГУ ИНТЕГРИРОВАНИЯ, а не к 1e-6: _actuator_trajectory
+    # честно интегрирует привод шагом ROLLOUT_DT, поэтому совпадение с
+    # аналитикой до 1e-6 держалось лишь на том, что 0.2 нацело делилось на
+    # прежний шаг 0.02. От такого теста ломался бы любой пересмотр шага —
+    # а он свойство бюджета такта, а не контракта разгона.
+    tolerance = node.angular_acceleration * tp.ROLLOUT_DT ** 2
     assert tp.angle_at(node, params, 0.2) == pytest.approx(
-        np.pi / 2 - 0.15, abs=1e-6,
+        np.pi / 2 - 0.15, abs=tolerance,
     )
     times = np.linspace(0.0, 3.0, 100)
     values = [tp.angle_at(node, params, float(t)) for t in times]

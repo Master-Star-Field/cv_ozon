@@ -1,136 +1,106 @@
 #!/usr/bin/env python3
-"""Прогнать геометрический MPC лотков (v2) на всех 11 реальных товарах каталога.
+"""Прогнать геометрический MPC лотков на всех товарах каталога.
 
-Не запускает Webots — воспроизводит многотактовый цикл
-``tray_controller.py._update_engaging`` (тот же ``CONTROL_PERIOD_S`` из
-``simcv.tray_planner``, прогрев CEM между тактами через
-``warm_start_knots``, начиная с лида в ``LEAD_TIME_S`` до ``trigger_x`` — см.
-``evaluate()``), но на измеренных из ``catalog.json`` габаритах товара
+Не запускает Webots — воспроизводит фазу ``TRACKING`` контроллера до первого
+допустимого плана (тот же ``CONTROL_PERIOD_S`` и такое же вычисляемое окно
+сближения), но без Webots-физики. На каждом такте поиска вызывается текущий
+детерминированный ``simcv.tray_planner.plan``. Затем выбранная команда один
+раз проверяется open-loop rollout; фаза ``SWEEPING`` с живым receding-horizon
+здесь не воспроизводится. Товар задаётся измеренными из
+``catalog.json`` габаритами
 (приближение прямоугольником — ``ProductState.from_box``, каталог не даёт
-полного контура) вместо живой Webots-позы/скана. Числа геометрии лотков C/D
-— те же, что заданы в ``webots/worlds/mvp.wbt`` (``controllerArgs``) и
-выведены в ``docs/webots_mvp_geometry.md``/``docs/tray_activation_algorithm.md``.
+полного контура) вместо живой Webots-позы/скана. Геометрия лотков, дорожек и
+привода читается непосредственно из ``webots/worlds/mvp.wbt``, подключённого
+PROTO и физического STL; отдельной копии координат в этом скрипте нет.
 
 Многотактовость здесь принципиальна, не только для полноты картины:
-единственный «холодный» вызов ``plan()`` ровно у ``trigger_x`` (без лида и
-без прогрева) systematически недооценивает систему — см. докстринг
-``evaluate()``. ``response_gain`` из онлайн-адаптации в контроллере здесь не
-воспроизводится (нет реальной физики отклика на команды, только
-геометрическая модель — это оффлайн-срез, не полная трасса).
+единственный вызов ``plan()`` ровно у ``trigger_x`` без окна сближения
+систематически недооценивает достижимость манёвра — см. ``evaluate()``.
+Отклик привода и контактная физика Webots здесь не воспроизводятся: это
+оффлайн-срез планировщика, а не полная трасса системы.
 
-Полезно для подбора константы ``k_rot`` (см. план v2, §2.1) без
-многоминутных прогонов в Webots.
+Параметр ``--k-rot`` сохранён только для воспроизведения legacy baseline.
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
+import sys
 
 import numpy as np
 
-from simcv import geometry, tray_planner as tp
-from simcv.meshio import load_mesh
-
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from simcv import tray_planner as tp
+from simcv.tray_scene import load_sorting_node
+
+
 CATALOG_PATH = ROOT / "webots" / "assets" / "products" / "catalog.json"
-TRAY_MESH_PATH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_less_m.stl"
-
-# Геометрия линии/лотков — те же числа, что в webots/worlds/mvp.wbt.
-BELT_SPEED_M_S = 1.0
-TRANSPORT_DIRECTION = -1.0    # main едет в -X (customData CONVEYOR_SYSTEM)
-BELT_WIDTH_M = 0.52
-SAFE_MARGIN_M = 0.03
-TRAY_YAW = 0.855211333        # rotation обоих MvpSortingTray (C и D одинаковый)
-DEPLOY_ANGLE = math.pi
-ANGULAR_RATE_MAX = 4.0        # maxVelocity MvpSortingTray.proto
-HINGE_ACCELERATION = 10.0     # hingeAcceleration MvpSortingTray.proto
-MAIN_BELT_Y = -5.030
-SOURCE_X_WINDOW_M = 1.5
-TRAY_N_SEGMENTS = 5           # см. tray_controller.py TRAY_N_SEGMENTS
-
-TRAYS = {
-    "C": {"pivot": (0.377071, -4.707753), "target_x": 0.670005,
-          "y_range": (-4.718, -3.392), "direction": 1.0},
-    "D": {"pivot": (-1.082930, -4.707753), "target_x": -0.739995,
-          "y_range": (-4.718, -3.392), "direction": 1.0},
-}
+DEFAULT_WORLD = ROOT / "webots" / "worlds" / "mvp.wbt"
 
 
-def build_node(tray_key: str, k_rot: float = 0.4) -> tp.SortingNode:
-    """``k_rot=0.4`` — тот же подобранный этим скриптом дефолт, что и в
-    ``tray_planner.SortingNode.k_rot`` (см. комментарий там же)."""
-    cfg = TRAYS[tray_key]
-    mesh = load_mesh(TRAY_MESH_PATH)
-    segments = geometry.convex_angular_segments_2d(
-        mesh.vertices[:, :2], pivot=np.zeros(2), n_segments=TRAY_N_SEGMENTS,
-    )
-    c, s = math.cos(TRAY_YAW), math.sin(TRAY_YAW)
-    rot = np.array([[c, -s], [s, c]])
-    tray_polygon_local = [seg @ rot.T for seg in segments]
-    pivot = cfg["pivot"]
-    return tp.SortingNode(
-        target_centerline_x=cfg["target_x"],
-        target_y_range=cfg["y_range"],
-        source_centerline_y=MAIN_BELT_Y,
-        source_x_range=(pivot[0] - SOURCE_X_WINDOW_M, pivot[0] + SOURCE_X_WINDOW_M),
-        belt_width_m=BELT_WIDTH_M,
-        safe_margin_m=SAFE_MARGIN_M,
-        tray_pivot=pivot,
-        tray_polygon_local=tray_polygon_local,
-        angle_limits=(0.0, DEPLOY_ANGLE),
-        target_velocity=(0.0, cfg["direction"] * BELT_SPEED_M_S),
-        source_velocity=(TRANSPORT_DIRECTION * BELT_SPEED_M_S, 0.0),
-        angular_rate_max=ANGULAR_RATE_MAX,
-        angular_acceleration=HINGE_ACCELERATION,
-        k_rot=k_rot,
+def build_node(
+    tray_key: str,
+    k_rot: float = 0.4,
+    world_path: Path = DEFAULT_WORLD,
+) -> tp.SortingNode:
+    """Загрузить узел из мира и заменить только legacy-коэффициент модели."""
+    return replace(
+        load_sorting_node(world_path, tray_key),
+        k_rot=float(k_rot),
     )
 
 
-# Тот же порядок величины, что ENGAGE_LEAD_S в tray_controller.py — не
-# импортируется напрямую (модуль контроллера тянет ``controller.Supervisor``,
-# недоступный вне Webots), поэтому продублирован здесь как отдельная
-# константа с пояснением, а не тихо рассинхронизирован.
-LEAD_TIME_S = 3.0
+def engage_lead_time(node: tp.SortingNode) -> float:
+    """Начальное окно сближения по той же формуле, что у контроллера."""
+    return tp.engage_lead_time(node)
 
 
-def evaluate(node: tp.SortingNode, length_m: float, width_m: float, seed: int = 0) -> dict:
-    """Многотактовая симуляция сближения — тот же тактовый цикл, что
-    ``tray_controller.py._update_engaging`` (пересчёт ``plan()`` каждые
-    ``CONTROL_PERIOD_S``, прогрев CEM от предыдущего такта).
+def evaluate(node: tp.SortingNode, length_m: float, width_m: float) -> dict:
+    """Многотактовая симуляция фазы сближения до первого допустимого плана.
+
+    ``plan()`` пересчитывается каждые ``CONTROL_PERIOD_S`` только пока ковш
+    ещё удерживается. Дальнейший результат — один прогноз open-loop, а не
+    подмена живого MPC-контроллера.
 
     Отчитывается по ПЕРВОМУ допустимому плану за время сближения, а не по
     последнему такту. Это соответствует тому, что делает контроллер: пока
     допустимого плана нет, ковш держится в покое и ничего не предпринимает;
     как только план найден — он и исполняется. Замер по последнему такту
-    (у самого ``trigger_x``) меряет один шумный сэмпл CEM в момент, когда
-    манёвр уже практически не нужен, и систематически занижает оценку:
-    потактовая диагностика показывает допустимые планы с выносом 10–19 мм
-    на всём отрезке 1.7→0 м, тогда как отдельно взятый последний такт часто
-    оказывается недопустимым."""
-    trigger_x = node.tray_pivot[0]
-    x = trigger_x + LEAD_TIME_S * BELT_SPEED_M_S
+    (у самого ``trigger_x``) меряет только момент, когда манёвр уже почти
+    невозможно начать, и систематически занижает оценку."""
+    trigger_x = float(node.tray_pivot[0])
+    source_velocity = np.asarray(node.source_velocity, dtype=float)
+    source_speed = float(np.linalg.norm(source_velocity))
+    if source_speed <= 1e-9 or abs(source_velocity[1]) > 1e-9:
+        raise ValueError("benchmark ожидает прямую исходную ленту вдоль X")
+    remaining_s = engage_lead_time(node)
     first_feasible = None
     first_feasible_distance = None
     last_result = None
     last_product = None
     while True:
-        distance = x - trigger_x
+        x = trigger_x - float(source_velocity[0]) * remaining_s
+        distance = abs(x - trigger_x)
         product = tp.ProductState.from_box(
             center=(x, node.source_centerline_y), yaw=0.0, length=length_m, width=width_m,
         )
         result = tp.plan(
             node, product,
-            approach_time_s=max(0.0, distance) / BELT_SPEED_M_S,
+            approach_time_s=remaining_s,
         )
         last_result, last_product = result, product
         if result.feasible and first_feasible is None:
             first_feasible, first_feasible_distance = result, distance
             first_feasible_product = product
-        if distance <= 0:
+        if remaining_s <= 0.0:
             break
-        x -= BELT_SPEED_M_S * tp.CONTROL_PERIOD_S
+        remaining_s = max(0.0, remaining_s - tp.CONTROL_PERIOD_S)
 
     chosen = first_feasible if first_feasible is not None else last_result
     chosen_product = first_feasible_product if first_feasible is not None else last_product
@@ -138,6 +108,9 @@ def evaluate(node: tp.SortingNode, length_m: float, width_m: float, seed: int = 
         node, chosen_product,
         np.array([chosen.params.t_start]), np.array([chosen.params.omega]),
         np.array([chosen.params.phi_end]), phi0=chosen.params.phi0,
+        omega0=chosen.params.omega0,
+        max_steps=int(chosen.diagnostics["max_steps"]),
+        dt=float(chosen.diagnostics["dt"]),
     )
     return {
         "feasible": chosen.feasible,
@@ -154,14 +127,21 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tray", choices=("C", "D", "both"), default="both")
     parser.add_argument(
+        "--world", type=Path, default=DEFAULT_WORLD,
+        help="мир Webots, из которого читается актуальная геометрия",
+    )
+    parser.add_argument(
         "--k-rot", type=float, default=0.4,
-        help="гейн кинематической поправки поворота при контакте (план v2, §2.1)",
+        help="коэффициент только для воспроизведения legacy contact baseline",
     )
     args = parser.parse_args(argv)
 
     catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     trays = ("C", "D") if args.tray == "both" else (args.tray,)
-    nodes = {key: build_node(key, k_rot=args.k_rot) for key in trays}
+    nodes = {
+        key: build_node(key, k_rot=args.k_rot, world_path=args.world)
+        for key in trays
+    }
 
     print(f"k_rot={args.k_rot}")
     print(f"{'Товар':18} {'Лоток':5} {'Итог':10} {'вынос,мм':>9} "

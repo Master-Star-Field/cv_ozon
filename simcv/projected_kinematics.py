@@ -37,6 +37,13 @@ r"""Projected-Kinematic модель движения товара: одна в�
 коэффициентов. Если модель не проходит проверку — она отвергается целиком,
 а не дополняется множителями.
 
+Когда footprint на короткое время целиком оказывается в геометрическом
+зазоре между полотнами, квазистатическая цель от лент исчезает. В этом
+режиме состояние обязано содержать предыдущий planar twist: свободная
+динамика продолжает именно его, а контакт с ковшом проецирует его на те же
+односторонние ограничения. Без скорости в состоянии движение в зазоре
+математически не определено.
+
 Интегралы берутся аналитически по многоугольнику пересечения (формулы
 моментов площади), поэтому сэмплирование footprint не нужно и стохастики в
 модели нет вовсе.
@@ -49,6 +56,9 @@ import math
 
 import numpy as np
 
+from . import poly2d
+from .geometry import wrap_angle
+
 _EPS = float(np.finfo(float).eps)
 
 
@@ -59,11 +69,6 @@ def cross2(a: np.ndarray, b: np.ndarray) -> float:
     return float(a[0] * b[1] - a[1] * b[0])
 
 
-def wrap_angle(a: float) -> float:
-    """Привести угол к (-pi, pi]."""
-    return math.atan2(math.sin(a), math.cos(a))
-
-
 def ensure_ccw(poly: np.ndarray) -> np.ndarray:
     """Вернуть полигон с обходом против часовой стрелки."""
     poly = np.asarray(poly, dtype=float)
@@ -72,16 +77,11 @@ def ensure_ccw(poly: np.ndarray) -> np.ndarray:
     return poly[::-1].copy() if area2 < 0.0 else poly.copy()
 
 
-def rotate_polygon(poly_local: np.ndarray, pivot: np.ndarray, angle: float) -> np.ndarray:
-    c, s = math.cos(angle), math.sin(angle)
-    rot = np.array([[c, -s], [s, c]])
-    return np.asarray(poly_local, dtype=float) @ rot.T + np.asarray(pivot, dtype=float)
+rotate_polygon = poly2d.rotate_polygon
 
 
 def product_polygon(contour_local: np.ndarray, pose: "Pose2D") -> np.ndarray:
-    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
-    rot = np.array([[c, -s], [s, c]])
-    return np.asarray(contour_local, dtype=float) @ rot.T + np.array([pose.x, pose.y])
+    return poly2d.product_polygon(contour_local, (pose.x, pose.y), pose.yaw)
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,26 @@ class Pose2D:
     x: float
     y: float
     yaw: float
+
+
+@dataclass(frozen=True)
+class KinematicState:
+    """Полное состояние локальной кинематической модели.
+
+    ``twist`` хранит ``(vx, vy, yaw_rate)`` в мировой системе. Он нужен не
+    как память внутри модели, а как явная часть входа: если товар на шаг
+    потерял площадь опоры на всех полотнах, единственное непротиворечивое
+    продолжение первого порядка — сохранить входную скорость.
+    """
+
+    pose: Pose2D
+    twist: tuple[float, float, float]
+
+    def twist_array(self) -> np.ndarray:
+        twist = np.asarray(self.twist, dtype=float)
+        if twist.shape != (3,) or not np.all(np.isfinite(twist)):
+            raise ValueError("twist должен содержать три конечных числа")
+        return twist
 
 
 @dataclass(frozen=True)
@@ -174,6 +194,7 @@ def polygon_area_moments(poly_world: np.ndarray, origin: np.ndarray) -> AreaMome
 
 def belt_quadratic(
     product_world: np.ndarray, center: np.ndarray, belts,
+    unsupported_twist: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""Квадратичная форма :math:`\frac12\xi^{T}H\xi-b^{T}\xi` от всех полотен.
 
@@ -205,7 +226,26 @@ def belt_quadratic(
         b += np.array([m.area * vx, m.area * vy, -m.my * vx + m.mx * vy])
         total_area += m.area
     if total_area <= 0.0:
-        raise ValueError("товар не опирается ни на одно полотно")
+        if unsupported_twist is None:
+            raise ValueError(
+                "товар не опирается ни на одно полотно; "
+                "для шага в зазоре требуется входной twist"
+            )
+        # В зазоре сохраняем входной twist в естественной метрике твёрдого
+        # footprint. Эта квадратичная форма — интеграл ||A(p)(xi-xi0)||² по
+        # площади товара; она не вводит ни массу, ни подбираемый коэффициент.
+        m = polygon_area_moments(product_world, center)
+        if m.area <= 0.0:
+            raise ValueError("контур товара имеет нулевую площадь")
+        H = np.array([
+            [m.area, 0.0, -m.my],
+            [0.0, m.area, m.mx],
+            [-m.my, m.mx, m.polar],
+        ])
+        twist = np.asarray(unsupported_twist, dtype=float)
+        if twist.shape != (3,) or not np.all(np.isfinite(twist)):
+            raise ValueError("unsupported_twist должен содержать три конечных числа")
+        b = H @ twist
     return H, b
 
 
@@ -238,12 +278,7 @@ def _segment_distance(p1, p2, q1, q2) -> tuple[float, np.ndarray, np.ndarray]:
     return float(np.linalg.norm(cp1 - cp2)), cp1, cp2
 
 
-def _edge_normals(poly: np.ndarray) -> np.ndarray:
-    nxt = np.roll(poly, -1, axis=0)
-    edge = nxt - poly
-    n = np.stack([-edge[:, 1], edge[:, 0]], axis=1)
-    norm = np.linalg.norm(n, axis=1, keepdims=True)
-    return n / np.where(norm < 1e-12, 1.0, norm)
+_edge_normals = poly2d.edge_normals
 
 
 def signed_polygon_gap(product: np.ndarray, tray: np.ndarray):
@@ -258,23 +293,50 @@ def signed_polygon_gap(product: np.ndarray, tray: np.ndarray):
     tray = ensure_ccw(tray)
 
     axes = np.vstack([_edge_normals(product), _edge_normals(tray)])
+    axes = axes[np.linalg.norm(axes, axis=1) > 0.5]
+    if not len(axes):
+        raise ValueError("полигон контакта не содержит рёбер ненулевой длины")
     proj_p = product @ axes.T          # (Np, A)
     proj_t = tray @ axes.T             # (Nt, A)
-    lo = np.maximum(proj_p.min(axis=0), proj_t.min(axis=0))
-    hi = np.minimum(proj_p.max(axis=0), proj_t.max(axis=0))
-    overlap = hi - lo                  # (A,)
+    p_min, p_max = proj_p.min(axis=0), proj_p.max(axis=0)
+    t_min, t_max = proj_t.min(axis=0), proj_t.max(axis=0)
 
-    if np.all(overlap > 0.0):
-        # Проникновение: минимальная глубина по осям SAT.
-        k = int(np.argmin(overlap))
-        axis = axes[k]
-        # Ориентируем нормаль от ковша к товару.
-        if float(np.mean(proj_p[:, k])) < float(np.mean(proj_t[:, k])):
-            axis = -axis
-        depth = float(overlap[k])
-        # Точки контакта: самые «утопленные» вершины вдоль оси.
+    # Для каждой оси есть два способа разнести интервалы: сдвинуть товар в
+    # +axis на (t_max-p_min) либо в -axis на (p_max-t_min). Минимум этих
+    # величин и есть SAT translation depth. Длина пересечения интервалов
+    # совпадает с ним только при частичном перекрытии и неверна при полном
+    # вложении одного полигона в другой.
+    move_positive = t_max - p_min
+    move_negative = p_max - t_min
+    projection_scale = 1.0 + float(max(
+        np.max(np.abs(proj_p)), np.max(np.abs(proj_t)),
+    ))
+    sat_tol = 64.0 * _EPS * projection_scale
+    separated = (move_positive < -sat_tol) | (move_negative < -sat_tol)
+
+    if not np.any(separated):
+        choices = np.stack([move_positive, move_negative], axis=1)
+        flat = int(np.argmin(choices))
+        k, direction = np.unravel_index(flat, choices.shape)
+        axis = axes[k].copy() if direction == 0 else -axes[k].copy()
+        depth = max(0.0, float(choices[k, direction]))
+
+        # При симметричном вложении обе стороны равноценны. Фиксируем знак
+        # детерминированно, чтобы он не зависел от порядка вершин.
+        if abs(float(move_positive[k] - move_negative[k])) <= sat_tol:
+            delta_center = product.mean(axis=0) - tray.mean(axis=0)
+            projection = float(delta_center @ axis)
+            if projection < -sat_tol:
+                axis = -axis
+            elif abs(projection) <= sat_tol:
+                nz = np.flatnonzero(np.abs(axis) > sat_tol)
+                if len(nz) and axis[nz[0]] < 0.0:
+                    axis = -axis
+
         p_prod = product[int(np.argmin(product @ axis))]
         p_tray = tray[int(np.argmax(tray @ axis))]
+        # depth == 0 — настоящее касание. Нормаль при этом уже получена из
+        # SAT, поэтому не требуется произвольный fallback [1, 0].
         return -depth, axis, p_prod, p_tray
 
     # Разделены: истинное расстояние между рёбрами.
@@ -289,7 +351,18 @@ def signed_polygon_gap(product: np.ndarray, tray: np.ndarray):
     gap, p_prod, p_tray = best
     delta = p_prod - p_tray
     n = float(np.linalg.norm(delta))
-    normal = delta / n if n > 1e-12 else np.array([1.0, 0.0])
+    if n > 1e-12:
+        normal = delta / n
+    else:
+        # Численно вырожденное касание должно было попасть в SAT-ветку.
+        # Этот fallback сохраняет правильную ориентацию по центрам и нужен
+        # только для погрешности ближайших точек порядка machine epsilon.
+        delta_center = product.mean(axis=0) - tray.mean(axis=0)
+        center_norm = float(np.linalg.norm(delta_center))
+        normal = (
+            delta_center / center_norm if center_norm > 1e-12
+            else np.array([1.0, 0.0])
+        )
     return float(gap), normal, p_prod, p_tray
 
 
@@ -409,14 +482,27 @@ class ProjectedKinematicModel:
 
     name = "projected_kinematic"
 
-    def step(
-        self, node: KinematicNode, contour: np.ndarray, pose: Pose2D,
+    def step_state(
+        self, node: KinematicNode, contour: np.ndarray, state: KinematicState,
         tray_angle: float, tray_omega: float, dt: float,
-    ) -> Pose2D:
+    ) -> KinematicState:
+        """Выполнить шаг с явным входным и выходным planar twist.
+
+        Этот метод является полным контрактом модели. Совместимый ``step``
+        ниже возвращает только позу и пригоден для старых потребителей, пока
+        товар имеет опору на полотно.
+        """
+        if not math.isfinite(dt) or dt <= 0.0:
+            raise ValueError("dt должен быть положительным конечным числом")
+
+        pose = state.pose
         center = np.array([pose.x, pose.y], dtype=float)
         prod_world = product_polygon(contour, pose)
 
-        H, b = belt_quadratic(prod_world, center, node.belts)
+        H, b = belt_quadratic(
+            prod_world, center, node.belts,
+            unsupported_twist=state.twist_array(),
+        )
 
         rows: list[np.ndarray] = []
         rhs: list[float] = []
@@ -442,11 +528,39 @@ class ProjectedKinematicModel:
         d = np.asarray(rhs, dtype=float) if rhs else np.empty((0,))
         xi = solve_velocity_qp(H, b, C, d)
 
-        return Pose2D(
+        next_pose = Pose2D(
             x=pose.x + dt * float(xi[0]),
             y=pose.y + dt * float(xi[1]),
             yaw=wrap_angle(pose.yaw + dt * float(xi[2])),
         )
+        return KinematicState(
+            pose=next_pose,
+            twist=(float(xi[0]), float(xi[1]), float(xi[2])),
+        )
+
+    def step(
+        self, node: KinematicNode, contour: np.ndarray, pose: Pose2D,
+        tray_angle: float, tray_omega: float, dt: float,
+        initial_twist: np.ndarray | None = None,
+    ) -> Pose2D:
+        """Совместимый одношаговый API, возвращающий только позу.
+
+        Для последовательного rollout следует передавать ``initial_twist``
+        из предыдущего шага либо пользоваться ``step_state``. Если старый
+        потребитель его не передал, первым приближением считается скорость
+        исходного полотна; на шагах с площадью опоры это значение не влияет
+        на решение QP.
+        """
+        if initial_twist is None:
+            source_v = np.asarray(node.source.velocity, dtype=float)
+            initial_twist = np.array([source_v[0], source_v[1], 0.0])
+        state = KinematicState(
+            pose=pose,
+            twist=tuple(float(v) for v in np.asarray(initial_twist, dtype=float)),
+        )
+        return self.step_state(
+            node, contour, state, tray_angle, tray_omega, dt,
+        ).pose
 
 
 def _max_radius(poly: np.ndarray, pivot) -> float:

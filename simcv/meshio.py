@@ -80,6 +80,20 @@ def aabb_dims(mesh: trimesh.Trimesh) -> np.ndarray:
     return np.asarray(hi - lo, dtype=float)
 
 
+def obb_frame(mesh: trimesh.Trimesh) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Полный кадр ориентированного ограничивающего параллелепипеда.
+
+    Возвращает (center, axes, extents): центр OBB, матрицу осей 3x3 (столбцы —
+    единичные оси) и габариты вдоль них, мм.
+    """
+    box = mesh.bounding_box_oriented
+    transform = np.asarray(box.primitive.transform, dtype=float)
+    center = transform[:3, 3]
+    axes = transform[:3, :3]
+    extents = np.asarray(box.primitive.extents, dtype=float)
+    return center, axes, extents
+
+
 def obb_dims(mesh: trimesh.Trimesh) -> np.ndarray:
     """Габариты ориентированного ограничивающего параллелепипеда, мм."""
-    return np.asarray(mesh.bounding_box_oriented.primitive.extents, dtype=float)
+    return obb_frame(mesh)[2]

@@ -10,15 +10,16 @@ PROTO MvpConveyorSystem [
   field SFVec3f    translation       0 0 0
   field SFRotation rotation          0 0 1 0
   field SFFloat    beltWidth         0.52
+  field SFFloat    branchBeltWidth   0.74
   field SFVec3f    mainTranslation   0.00000512861 -5.03 0
   field SFRotation mainRotation      0 0 1 1.5707953072
   field SFVec3f    startTranslation  3.975 -5.31 -0.235
   field SFRotation startRotation     0 0 1 -1.5708053072
   field SFVec3f    bTranslation      -2.68 -5.37 0
   field SFRotation bRotation         0 0 1 -0.00000530716
-  field SFVec3f    cTranslation      0.95001 -3.125 -0.23
+  field SFVec3f    cTranslation      1.07001 -3.125 -0.23
   field SFRotation cRotation         0 0 1 -0.00000530716
-  field SFVec3f    dTranslation      -0.45999 -3.125 -0.23
+  field SFVec3f    dTranslation      -0.57999 -3.125 -0.23
   field SFRotation dRotation         0 0 1 -0.00000530716
 ] {
   Pose {
@@ -141,7 +142,7 @@ PROTO MvpConveyorSystem [
             motorName "belt_c_motor"
             halfWheelDistance 0.612
             wheelRadius 0.051
-            width IS beltWidth
+            width IS branchBeltWidth
             treadLength 0.04
             geometriesCount 70
           }
@@ -175,7 +176,7 @@ PROTO MvpConveyorSystem [
             motorName "belt_d_motor"
             halfWheelDistance 0.612
             wheelRadius 0.051
-            width IS beltWidth
+            width IS branchBeltWidth
             treadLength 0.04
             geometriesCount 70
           }

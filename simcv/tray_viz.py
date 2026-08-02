@@ -10,16 +10,30 @@
 это не проблема, товаров штучно и окна дешёвые с точки зрения GL-контекста)
 здесь одно matplotlib-окно переиспользуется на весь прогон.
 
-Геометрия (безопасная зона, контур ковша в покое, границы осей) создаётся
-**один раз** в ``__init__`` и переиспользуется; на каждый такт обновляются
-только координаты подвижных артистов (``set_xy``/``set_data``), а не полный
-``ax.clear()`` + пересоздание всех patch'ей. Это не только быстрее — эмпирически
-``ax.clear()`` на каждый такт (10 Гц) вместе с backend'ом Cocoa
-(``matplotlib`` по умолчанию на macOS — ``macosx``) приводил к сильным
-подвисаниям окна: у ``macosx``-backend'а исторически ненадёжен
-``flush_events()``, из-за чего перерисовки копятся быстрее, чем ОС успевает
-их обработать. Явный выбор ``TkAgg`` (или ``Qt5Agg``, если Tk недоступен)
-избегает этой проблемы.
+Стоимость отрисовки
+-------------------
+Окно живёт внутри такта управления, поэтому его цена — это НЕ «просто
+диагностика»: замерено 50.5 мс на кадр при периоде управления 100 мс, то есть
+половина бюджета уходила не на управление. Разбор: 27.8 мс — повторный
+``rollout`` ради линии прогноза, 22.7 мс — полная перерисовка холста.
+
+Сняты обе статьи:
+
+* **линия прогноза** берётся из ``result.diagnostics["path"]`` — планировщик
+  уже прогнал этого кандидата в батче, повторять его незачем;
+* **отрисовка** идёт через blitting: неподвижный фон (safe-зона, полотно,
+  контур ковша в покое, оси, легенда) рендерится один раз и кешируется
+  растром, на кадр перерисовываются только 5 подвижных артистов.
+
+Фон пересобирается по событию ``draw_event``, поэтому resize окна и смена
+DPI обрабатываются корректно, а не оставляют мусор на экране.
+
+Backend
+-------
+``macosx`` (по умолчанию на macOS) не годится для частых неблокирующих
+перерисовок: у него исторически ненадёжен ``flush_events()``, из-за чего
+перерисовки копятся быстрее, чем ОС успевает их обработать, и окно
+подвисает. Явный выбор ``TkAgg`` (или ``Qt5Agg``) избегает этой проблемы.
 """
 from __future__ import annotations
 
@@ -38,10 +52,9 @@ _SNAPSHOT_DIR = os.environ.get("SIMCV_TRAY_VIZ_SNAPSHOT_DIR")
 def _select_backend() -> None:
     """Выбрать надёжный интерактивный backend, если он ещё не выбран.
 
-    ``macosx`` (backend по умолчанию на macOS) не годится для частых
-    неблокирующих перерисовок — см. docstring модуля. Пробуем по порядку
-    более надёжные варианты, оставляем то, что уже было выбрано, если ни
-    один из них не доступен (не наша ответственность чинить окружение).
+    Пробуем по порядку более надёжные варианты, оставляем то, что уже было
+    выбрано, если ни один из них не доступен (не наша ответственность чинить
+    окружение). Обоснование — в docstring модуля.
     """
     import matplotlib
 
@@ -81,7 +94,7 @@ class PlannerView:
         if _SNAPSHOT_DIR:
             os.makedirs(_SNAPSHOT_DIR, exist_ok=True)
 
-        half_w = 0.5 * node.belt_width_m
+        half_w = 0.5 * node.target_width_m
         near, far = node.target_y_range
         full_belt = np.array([
             [node.target_centerline_x - half_w, near],
@@ -156,9 +169,34 @@ class PlannerView:
         ax.set_ylabel("Y, м")
         ax.set_aspect("equal", adjustable="box")
         ax.legend(loc="upper right", fontsize=7, framealpha=0.9)
-        self._title = ax.set_title("", fontsize=9)
+        # Заголовок вынесен в текст на самих осях: title живёт вне области
+        # осей, а blit восстанавливает только bbox осей, поэтому обычный
+        # ax.set_title() при блиттинге не обновлялся бы.
+        self._title = ax.text(
+            0.01, 0.99, "", transform=ax.transAxes, va="top", ha="left",
+            fontsize=8, zorder=10,
+            bbox={"facecolor": "white", "alpha": 0.75, "edgecolor": "none", "pad": 2},
+        )
         self.fig.tight_layout()
+
+        # Подвижные артисты исключаются из кешируемого фона.
+        self._animated = [
+            *self._tray_patches, self._product_patch,
+            self._trail_line, self._forecast_line, self._title,
+        ]
+        for artist in self._animated:
+            artist.set_animated(True)
+        self._background = None
+        self.fig.canvas.mpl_connect("draw_event", self._capture_background)
         self.fig.show()
+
+    def _capture_background(self, _event=None) -> None:
+        """Запомнить растр неподвижной части — после каждой полной отрисовки.
+
+        Вызывается по ``draw_event``, поэтому resize окна и смена DPI дают
+        новый корректный фон, а не растянутый старый.
+        """
+        self._background = self.fig.canvas.copy_from_bbox(self.fig.bbox)
 
     def reset_trail(self) -> None:
         """Начать новую ломаную пройденного пути — вызывать на новый товар."""
@@ -192,35 +230,68 @@ class PlannerView:
             f"trigger_x={node.tray_pivot[0]:.3f}  "
             f"центр дорожки X={node.target_centerline_x:.3f}",
         ]
-        if result is not None:
+        if result is not None and result.feasible:
             params = result.params
-            _, _, _, _, _, path = tp.rollout(
-                node, product,
-                np.array([params.t_start]), np.array([params.omega]),
-                np.array([params.phi_end]), phi0=params.phi0,
-                dt=tp.ROLLOUT_DT, return_path=True,
-            )
+            # Путь победителя planner уже посчитал — берём его, а не гоняем
+            # модель второй раз (см. «Стоимость отрисовки» в docstring).
+            path = result.diagnostics.get("path")
             # Хвост прогноза может быть NaN (прогон завершился раньше
             # max_steps) — отбрасываем, иначе линия уходит в никуда.
-            fx, fy = path[:, 0, 0], path[:, 0, 1]
+            fx, fy = (path[:, 0], path[:, 1]) if path is not None else ([], [])
             good = np.isfinite(fx) & np.isfinite(fy)
-            self._forecast_line.set_data(fx[good], fy[good])
-            status = "ok" if result.feasible else "НЕДОПУСТИМ (ковш в покое)"
+            self._forecast_line.set_data(np.asarray(fx)[good], np.asarray(fy)[good])
             title_bits.append(
-                f"взмах [{status}]: старт +{params.t_start:.2f}с  "
+                f"взмах [ok]: старт +{params.t_start:.2f}с  "
                 f"ω={params.omega:.2f}рад/с  до {np.degrees(params.phi_end):.0f}°  "
                 f"вынос={1000 * result.outside_distance_m:.1f} мм"
+            )
+        elif result is not None:
+            # У недопустимого результата параметры принадлежат лишь лучшему
+            # из отвергнутых кандидатов. Контроллер его НЕ исполняет, поэтому
+            # рисовать такую линию как «прогноз плана» было ложью: в Webots
+            # ковш стоял, а окно показывало перевод товара на ветку.
+            self._forecast_line.set_data([], [])
+            title_bits.append(
+                "план НЕДОПУСТИМ: ковш удерживается; "
+                f"минимальный вынос={1000 * result.outside_distance_m:.1f} мм"
             )
         else:
             self._forecast_line.set_data([], [])
 
         self._title.set_text("\n".join(title_bits))
-        self.fig.canvas.draw_idle()
-        self.fig.canvas.flush_events()
+
+        canvas = self.fig.canvas
+        if self._background is None:
+            # Первый кадр (и любой после resize) — полная отрисовка; она же
+            # через draw_event положит свежий фон в кеш.
+            canvas.draw()
+        else:
+            canvas.restore_region(self._background)
+            for artist in self._animated:
+                self.ax.draw_artist(artist)
+            canvas.blit(self.fig.bbox)
+        canvas.flush_events()
         if _SNAPSHOT_DIR:
+            self._save_snapshot()
+
+    def _save_snapshot(self) -> None:
+        """Сохранить полный кадр в PNG (диагностика диагностики).
+
+        ``savefig`` идёт обычным путём отрисовки, а тот пропускает артистов с
+        ``animated=True``. Поэтому на время сохранения флаг снимается — иначе
+        в PNG попал бы один неподвижный фон без товара и ковша.
+        """
+        for artist in self._animated:
+            artist.set_animated(False)
+        try:
             path = os.path.join(_SNAPSHOT_DIR, f"frame_{self._snapshot_i:04d}.png")
             self.fig.savefig(path, dpi=110)
             self._snapshot_i += 1
+        finally:
+            for artist in self._animated:
+                artist.set_animated(True)
+            # savefig перерисовал холст -> кешированный фон устарел.
+            self._background = None
 
     def close(self) -> None:
         import matplotlib.pyplot as plt

@@ -27,7 +27,7 @@ import numpy as np
 import trimesh
 from shapely.geometry import MultiPolygon
 
-from . import classify, geometry
+from . import classify, geometry, meshio
 from .geometry import SectionCircularity
 from .interval_bnb import search_intervals
 
@@ -90,10 +90,7 @@ class SliceHit:
     circ: SectionCircularity
 
 
-def _obb(mesh: trimesh.Trimesh):
-    box = mesh.bounding_box_oriented
-    T = np.asarray(box.primitive.transform, dtype=float)
-    return T[:3, 3], T[:3, :3], np.asarray(box.primitive.extents, dtype=float)
+_obb = meshio.obb_frame
 
 
 def _longest_run(mask: np.ndarray) -> tuple[int, int]:
@@ -118,7 +115,7 @@ def analyze_mesh(
     raster_resolution: float | None = None,
     inset_frac: float = 0.03,
     inset_min_mm: float = 2.0,
-    min_area: float = 25.0,
+    min_area: float = 1.0,
     min_run: int = 3,
     r_significance: float = 0.03,
     use_interval_bnb: bool = True,
@@ -160,7 +157,10 @@ def analyze_mesh(
         for i, sec in enumerate(sections):
             if sec is None:
                 continue
-            polys = getattr(sec, "polygons_full", None)
+            try:
+                polys = sec.polygons_full
+            except Exception:
+                continue
             if not polys:
                 continue
             significant = [p for p in polys if p.area >= min_area]

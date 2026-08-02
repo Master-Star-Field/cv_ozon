@@ -14,7 +14,7 @@ from configure_python import configure
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCTS = (
-    "bottle", "box_300_200_200", "box_400_400_300", "lunchbox",
+    "bottle", "box_300_200_200", "box_400_400_300", "box_500_500_375", "lunchbox",
     "bag", "detergent", "pouf", "handle", "plate", "cylinder", "helmet",
 )
 
@@ -65,6 +65,10 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--stdio", action="store_true", help="печатать stdout/stderr Webots"
     )
+    parser.add_argument(
+        "--speed-diagnostics", action="store_true",
+        help="печатать фактическую скорость товаров и real-time factor",
+    )
     args = parser.parse_args(argv)
     configure()
     if args.world:
@@ -99,6 +103,17 @@ def main(argv=None) -> int:
         str(ROOT) + os.pathsep + environment.get("PYTHONPATH", "")
     )
     environment["SIMCV_WEBOTS_RECON_WINDOW"] = "0" if args.batch else "1"
+    # Контроллеры Webots запускаются из собственных каталогов. Относительный
+    # sysid-путь иначе оказался бы внутри webots/controllers/... вместо
+    # ожидаемого каталога проекта.
+    sysid_out = environment.get("SIMCV_SYSID_OUT")
+    if sysid_out:
+        sysid_path = Path(sysid_out).expanduser()
+        if not sysid_path.is_absolute():
+            sysid_path = ROOT / sysid_path
+        environment["SIMCV_SYSID_OUT"] = str(sysid_path.resolve())
+    if args.speed_diagnostics:
+        environment["SIMCV_WEBOTS_SPEED_DIAGNOSTICS"] = "1"
     if args.mvp and args.product:
         environment["SIMCV_WEBOTS_SPAWN_SEQUENCE"] = args.product
         environment["SIMCV_WEBOTS_SPAWN_COUNT"] = str(

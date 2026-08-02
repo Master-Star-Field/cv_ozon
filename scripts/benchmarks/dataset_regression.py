@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 
 from simcv import groundtruth
@@ -22,6 +23,17 @@ from simcv.paths import ROOT
 
 DATASET_ROOT = ROOT / "webots" / "worlds"
 MANIFEST_PATH = DATASET_ROOT / "dataset" / "manifest.json"
+ERRORS_PATH = DATASET_ROOT / "dataset" / "errors.csv"
+
+
+def _load_known_errors() -> set[str]:
+    """src_id из errors.csv — задокументированные искажения геометрии после
+    экспорта STL (манифест построен по другой версии меша/алгоритма), не
+    баги классификатора."""
+    if not ERRORS_PATH.exists():
+        return set()
+    with ERRORS_PATH.open(encoding="utf-8") as f:
+        return {row["src_id"] for row in csv.DictReader(f)}
 
 
 def main(argv=None) -> int:
@@ -96,14 +108,25 @@ def main(argv=None) -> int:
     if errors:
         print(f"Не удалось проанализировать: {len(errors)}/{len(entries)} мешей")
 
+    known_errors = _load_known_errors()
+    known_mismatches = [m for m in mismatches if m["src_id"] in known_errors]
+    if known_errors:
+        ok_excl = ok + len(known_mismatches)
+        print(
+            f"Без учёта {len(known_mismatches)} задокументированных искажений "
+            f"после экспорта (errors.csv): {ok_excl}/{evaluated} "
+            f"({100 * ok_excl / evaluated:.1f}%)"
+        )
+
     if mismatches:
         print("-" * 74)
         print(f"Расхождения (первые {min(args.max_report, len(mismatches))}):")
         for item in mismatches[: args.max_report]:
+            known_tag = " [известно, errors.csv]" if item["src_id"] in known_errors else ""
             print(
                 f"  {item['path']}: ожидалось {item['expected']}, "
                 f"получено {item['got']} (dims={item['dims_mm']} "
-                f"max_K={item['max_K']})\n"
+                f"max_K={item['max_K']}){known_tag}\n"
                 f"    было: {item['expected_reason']}\n"
                 f"    стало: {item['got_reason']}"
             )

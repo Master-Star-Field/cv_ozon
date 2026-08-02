@@ -6,11 +6,6 @@ Supervisor-доступа для ``importMFNodeFromString``. Переиспол�
 ``webots/assets/products/catalog.json`` (тот же каталог, который использует
 ``scripts/webots/prepare_assets.py`` для одно-товарных миров реконструкции),
 без пересчёта размеров/масс/цветов.
-
-Флаг ``--rescue-legacy-loop`` оставлен только для старого демонстрационного
-``conveyor_sorting_mvp.wbt``. Новый физический MVP его не включает: стыки
-полотен закрыты рассчитанными переходами, а скорость задаёт нативный
-``Track`` с ``LinearMotor``.
 """
 from __future__ import annotations
 
@@ -19,23 +14,9 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import perf_counter
 
 from controller import Supervisor
-
-
-# (x_min, x_max, y_min, y_max, vx, vy) — зоны сегментов conveyor_sorting_mvp.wbt.
-# Вдоль хода ленты границы взяты с запасом (накрывают стыки и нахлёсты),
-# а поперёк — строго по фактической ширине ленты (0.5 м), НЕ шире: короба
-# жёлобов стоят вплотную сразу за этой границей (см. TRAY_*/CollectionBin в
-# мире), и попавший туда товар должен спокойно лежать неподвижно, а не
-# получать принудительную скорость ленты. Скорость всех лент — 0.3 м/с.
-LEGACY_BELT_SEGMENTS = [
-    (-0.5, 8.6, 0.75, 1.25, 0.3, 0.0),    # входная лента + зона анализа + верхняя прямая (y=1.0, +x)
-    (7.85, 8.35, -1.6, 1.5, 0.0, -0.3),   # правая перемычка (x=8.1, -y)
-    (3.6, 8.6, -1.35, -0.85, -0.3, 0.0),  # нижняя прямая, обратный ход (y=-1.1, -x)
-    (3.85, 4.35, -1.6, 1.5, 0.0, 0.3),    # левая перемычка (x=4.1, +y)
-]
-STALL_SPEED_MS = 0.05
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -75,10 +56,6 @@ def parse_args() -> argparse.Namespace:
         "--start-delay", type=float, default=0.5,
         help="пауза перед первым товаром, с",
     )
-    parser.add_argument(
-        "--rescue-legacy-loop", action="store_true",
-        help="включить старую коррекцию скорости только для conveyor_sorting_mvp.wbt",
-    )
     return parser.parse_args()
 
 
@@ -108,6 +85,11 @@ class ProductSpawner:
         self.next_spawn_t = max(0.0, float(self.args.start_delay))
         self.known_ids: set[int] = set()
         self.tracked_nodes: list = []
+        self.speed_diagnostics = (
+            os.environ.get("SIMCV_WEBOTS_SPEED_DIAGNOSTICS", "0") == "1"
+        )
+        self._diagnostic_sim_t = float(self.robot.getTime())
+        self._diagnostic_wall_t = perf_counter()
 
     def _spawn_next(self) -> None:
         slug = self.sequence[self.spawned % len(self.sequence)]
@@ -143,17 +125,41 @@ class ProductSpawner:
             self.known_ids.add(node_id)
             self.tracked_nodes.append(node)
 
-    def _rescue_stalled(self) -> None:
+    def _report_actual_speed(self) -> None:
+        """Показать физическую скорость товаров и real-time factor Webots.
+
+        Уставка ``LinearMotor`` измеряется в м/с, но визуальное время может
+        идти медленнее модельного, а товар может проскальзывать. Поэтому для
+        проверки выводятся обе независимые величины, а не скорость анимации
+        звеньев ``Track``.
+        """
+        if not self.speed_diagnostics:
+            return
+        sim_now = float(self.robot.getTime())
+        if sim_now - self._diagnostic_sim_t < 0.5:
+            return
+        wall_now = perf_counter()
+        wall_dt = max(wall_now - self._diagnostic_wall_t, 1e-9)
+        rtf = (sim_now - self._diagnostic_sim_t) / wall_dt
+        samples = []
         for node in self.tracked_nodes:
-            velocity = node.getVelocity()
-            vx, vy = velocity[0], velocity[1]
-            if (vx * vx + vy * vy) ** 0.5 >= STALL_SPEED_MS:
+            try:
+                vx, vy, _ = node.getVelocity()[:3]
+                x, y, _ = node.getPosition()
+                name_field = node.getField("name")
+                name = name_field.getSFString() if name_field is not None else "Product"
+            except Exception:
                 continue
-            x, y, _ = node.getPosition()
-            for x_min, x_max, y_min, y_max, seg_vx, seg_vy in LEGACY_BELT_SEGMENTS:
-                if x_min <= x <= x_max and y_min <= y <= y_max:
-                    node.setVelocity([seg_vx, seg_vy, 0.0, 0.0, 0.0, 0.0])
-                    break
+            samples.append(
+                f"{name}: |v_xy|={(vx * vx + vy * vy) ** 0.5:.3f} м/с "
+                f"xy=({x:.2f},{y:.2f})"
+            )
+        print(
+            f"[speed_diag] t_sim={sim_now:.3f} с, RTF={rtf:.2f}; "
+            + ("; ".join(samples) if samples else "товаров пока нет")
+        )
+        self._diagnostic_sim_t = sim_now
+        self._diagnostic_wall_t = wall_now
 
     def run(self) -> None:
         print(
@@ -162,8 +168,7 @@ class ProductSpawner:
         )
         while self.robot.step(self.time_step) != -1:
             self._discover_products()
-            if self.args.rescue_legacy_loop:
-                self._rescue_stalled()
+            self._report_actual_speed()
             if self.spawned >= self.spawn_count:
                 continue
             now = self.robot.getTime()

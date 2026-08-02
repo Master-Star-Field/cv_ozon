@@ -13,7 +13,7 @@ import numpy as np
 import trimesh
 from shapely.geometry import MultiPolygon
 
-from . import classify, geometry
+from . import classify, geometry, meshio
 from .reconstruct import Reconstruction
 from .sensors.base import HeightmapReading
 from .topview import TopViewRoundness
@@ -25,11 +25,15 @@ from .topview import TopViewRoundness
 MAX_SECTION_ASPECT = 1.35
 MIN_ROUND_SPAN_MM = 15.0
 MIN_LASER_ROUND_SPAN_MM = 20.0
-MIN_SECTION_AREA_MM2 = 25.0
+MIN_SECTION_AREA_MM2 = 1.0
 
 ARC_MIN_SPAN_DEG = 120.0
 ARC_MAX_RMS_RATIO = 0.06
 ARC_FULL_TOL = 0.35
+
+# Минимум точек профиля, чтобы вообще пытаться подогнать окружность (Kása fit)
+# в _arc_is_round: ниже — подгонка ненадёжна. Подобрано эмпирически.
+MIN_ARC_FIT_SAMPLES = 8
 
 
 @dataclass
@@ -175,16 +179,22 @@ def measure_profiler_footprint(
         hm.y_coords[pixel_points[:, 1]],
     )).astype(np.float32)
 
-    centroid = world_points.mean(axis=0)
-    centered = (world_points - centroid).astype(float)
     try:
-        contour_local_mm = geometry.convex_hull_2d(centered, max_vertices=16)
+        contour_world = geometry.convex_hull_2d(
+            world_points, max_vertices=16,
+        )
+        # CHAIN_APPROX_SIMPLE выдаёт неравномерно распределённые вершины.
+        # Их арифметическое среднее смещало начало локального контура
+        # коробки на десятки миллиметров. Центрируем уже упрощённый полигон
+        # по площади: тогда его локальный центроид гарантированно равен нулю.
+        centroid = geometry.polygon_centroid_2d(contour_world)
+        contour_local_mm = contour_world - centroid
     except Exception:
         # Слишком мало точек или они коллинеарны (QhullError) — контур
         # вырожден, но поле не должно падать: отдаём исходные центрированные
         # точки как есть, вызывающая сторона (tray_planner) работает с любым
         # выпуклым многоугольником, включая вырожденный.
-        contour_local_mm = centered
+        contour_local_mm = world_points - world_points.mean(axis=0)
 
     dx = (
         abs(float(np.median(np.diff(hm.x_coords))))
@@ -253,7 +263,7 @@ def _arc_is_round(t: np.ndarray, h: np.ndarray,
 
     Возвращает (is_round, K_arc), K_arc ~ качество подгонки в [0,1].
     """
-    if len(t) < 8:
+    if len(t) < MIN_ARC_FIT_SAMPLES:
         return False, 0.0
     ct, ch, R, rms = _fit_circle_kasa(t, h)
     if R < 3.0 or R > 1e4:
@@ -298,7 +308,7 @@ def heightmap_roundness(
         for i in range(n):
             prof = H[:, i] if along_x else H[i, :]
             m = ~np.isnan(prof)
-            if m.sum() < 8:
+            if m.sum() < MIN_ARC_FIT_SAMPLES:
                 continue
             r, K = _arc_is_round(coord[m], prof[m])
             rounds[i] = r
@@ -326,11 +336,7 @@ def surface_mesh_roundness(recon: Reconstruction,
     mesh = trimesh.Trimesh(vertices=recon.surface_points,
                            faces=recon.surface_faces, process=False)
     try:
-        obb = mesh.bounding_box_oriented
-        transform = np.asarray(obb.primitive.transform, dtype=float)
-        center = transform[:3, 3]
-        axes = transform[:3, :3]
-        extents = np.asarray(obb.primitive.extents, dtype=float)
+        center, axes, extents = meshio.obb_frame(mesh)
     except Exception:
         lo, hi = mesh.bounds
         center = 0.5 * (lo + hi)
@@ -361,7 +367,10 @@ def surface_mesh_roundness(recon: Reconstruction,
         for i, sec in enumerate(sections):
             if sec is None:
                 continue
-            polys = getattr(sec, "polygons_full", None)
+            try:
+                polys = sec.polygons_full
+            except Exception:
+                continue
             if not polys:
                 continue
             geom = polys[0] if len(polys) == 1 else MultiPolygon(list(polys))
@@ -446,7 +455,7 @@ def estimate(
     # Дополнительно: тела вращения (лежащие цилиндры/бутылки), чьё круглое
     # сечение визуальной оболочки из «верх+бок» не восстанавливает — по дугам профилей
     # лазера с проверкой «полного сечения на ленте» (см. _arc_is_round).
-    if heightmap is not None:
+    if heightmap is not None and not is_round:
         hm_round, hm_K = heightmap_roundness(heightmap)
         if hm_round:
             is_round = True
