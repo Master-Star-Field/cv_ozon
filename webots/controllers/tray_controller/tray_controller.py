@@ -313,10 +313,6 @@ class TrayController:
         # BASELINE (--simple-schedule): очередь готовых расписаний взмаха и
         # собственный маленький автомат, независимый от геометрического.
         self.scheduled: deque = deque()
-        # Окна прохода ЧУЖИХ товаров через ось этого лотка. Общая временная
-        # карта ленты, собранная из лазерных событий: лотки работают
-        # параллельно и не мешают друг другу, ничем не обмениваясь.
-        self.foreign_transits: list[tuple[float, float]] = []
         self.simple_state = "idle"
         self.simple_deadline: float | None = None
         self.simple_retract_at: float | None = None
@@ -696,12 +692,9 @@ class TrayController:
     ) -> None:
         category = decision.category
         if category not in self.trigger_classes:
-            self._note_foreign_transit(decision)
-            window = self._transit_window(decision)
-            when = f", проход {window[0]:.2f}-{window[1]:.2f} с" if window else ""
             print(
                 f"[tray_controller x={self.trigger_x}] "
-                f"класс={category} -> не мой маршрут{when}"
+                f"класс={category} -> не мой маршрут"
             )
             return
         if node is None:
@@ -736,49 +729,6 @@ class TrayController:
         Отсутствие флага обязано читаться как «выключено».
         """
         return bool(getattr(getattr(self, "args", None), "simple_schedule", False))
-
-    def _transit_window(
-        self, decision: tray_protocol.LaserDecision,
-    ) -> tuple[float, float] | None:
-        """Когда товар проходит ось ЭТОГО лотка: (передняя кромка, задняя).
-
-        Считается для ЛЮБОГО товара, включая чужие категории. В этом весь
-        смысл: лоток слышит все лазерные события, поэтому может построить
-        общую временную карту ленты, не обмениваясь ничем с соседями.
-
-        Без неё лотки мешают друг другу. Порядок по ходу ленты C -> D -> B,
-        и поднятая стенка верхнего лотка перехватывает товары, идущие к
-        нижним. При интервале 6 с это не проявлялось, при 2 с — сразу.
-        """
-        speed = abs(float(decision.speed_mm_s)) * 0.001
-        if speed <= 1e-9:
-            return None
-        direction = 1.0 if float(decision.direction) > 0.0 else -1.0
-        distance = direction * (self.trigger_x - float(decision.laser_x_m))
-        if distance <= 0.0:
-            return None
-        length = max(0.0, float(decision.length_mm) * 0.001)
-        scan_ended = float(decision.scan_ended_s)
-        return (
-            scan_ended + max(0.0, distance - length) / speed,
-            scan_ended + distance / speed,
-        )
-
-    def _note_foreign_transit(
-        self, decision: tray_protocol.LaserDecision,
-    ) -> None:
-        """Запомнить окно прохода чужого товара — в него стенку не поднимать."""
-        window = self._transit_window(decision)
-        if window is None:
-            return
-        self.foreign_transits.append(window)
-
-    def _foreign_conflict(self, lo: float, hi: float) -> tuple[float, float] | None:
-        """Пересекается ли [lo, hi] с проходом чужого товара."""
-        for a, b in self.foreign_transits:
-            if lo <= b and a <= hi:
-                return (a, b)
-        return None
 
     def _schedule_simple_sweep(
         self, decision: tray_protocol.LaserDecision,
@@ -866,6 +816,7 @@ class TrayController:
         ))
         # Передняя кромка товара приходит на trigger_x раньше его центра.
         leading_arrival = float(decision.scan_ended_s) + max(0.0, distance - length) / speed
+        deploy_at = leading_arrival - sweep_time - max(0.0, float(self.args.lead_margin))
         trailing_arrival = float(decision.scan_ended_s) + distance / speed
         try:
             swept = float(active_sweep_planner.swept_x_extent(
@@ -873,39 +824,13 @@ class TrayController:
             ))
         except Exception:
             swept = 0.0
-        # Держим стенку до прохода ЗАДНЕЙ кромки плюс время, за которое товар
-        # уходит по ней на ветвь. Прежде сюда добавлялся ВЕСЬ заметаемый след
-        # (0.99 м = 0.99 с) — это верно для машущего ковша, но заслонка при
-        # проходе неподвижна и ничего не заметает. Лишняя секунда удержания
-        # ровно та, из-за которой стенка ловила следующий чужой товар при
-        # интервале 2 с.
-        clear_time = float(self.sorting_node.target_width_m) / speed
         retract_at = (
-            trailing_arrival + clear_time
+            trailing_arrival + swept / speed
             + max(0.0, float(self.args.tail_margin_s))
         )
-        # Стенку поднимаем НЕ по событию, а впритык к толчку. Событие приходит,
-        # когда товар ещё за 3-5 м от лотка; если поднять сразу, стенка стоит
-        # поперёк ленты все эти секунды и ловит ЧУЖИЕ товары, идущие следом.
-        # При интервале 6 с это не проявлялось, при 2 с через поднятую стенку
-        # успевают пройти 1-2 чужих товара — очередь категорий копится, лотки
-        # срабатывают не по порядку. Подъём занимает 0.33 с, столько и держим.
-        raise_time = float(tray_planner.actuator_motion_time(
-            self.sorting_node,
-            current_angle=self.park_angle, target_angle=self.ready_angle,
-        ))
-        # Стенка должна СТОЯТЬ, пока товар идёт вдоль неё: заслонка не машет,
-        # она отклоняет, а несёт товар лента. Поэтому подъём привязан к
-        # приходу ПЕРЕДНЕЙ КРОМКИ, а не к моменту возврата.
-        #
-        # Прежняя формула deploy_at = leading_arrival - sweep_time осталась от
-        # лотка-ВЕСЛА: там взмах должен завершиться к приходу товара. У
-        # заслонки этот же взмах — возврат в покой, и она успевала уйти ДО
-        # того, как товар доедет, то есть махала по пустому месту.
-        ready_at = leading_arrival - raise_time - max(0.0, float(self.args.lead_margin))
         self.scheduled.append({
             "category": decision.category,
-            "ready_at": ready_at,
+            "deploy_at": deploy_at,
             "retract_at": retract_at,
             "omega": push_omega,
         })
@@ -913,8 +838,8 @@ class TrayController:
             f"[tray_controller x={self.trigger_x}] BASELINE класс={decision.category}: "
             f"путь={distance:.3f} м, L={length:.3f} м, v={speed:.3f} м/с, "
             f"толчок={sweep_time:.3f} с при omega={push_omega:.2f} рад/с, "
-            f"след={swept:.3f} м -> подъём={ready_at:.3f} с, "
-            f"проход до {retract_at:.3f} с"
+            f"след={swept:.3f} м -> готовность сейчас, толчок={deploy_at:.3f} с, "
+            f"парковка={retract_at:.3f} с"
         )
 
     def _update_simple_schedule(self, now: float) -> None:
@@ -929,16 +854,16 @@ class TrayController:
             if command is None:
                 self.simple_state = "idle"
                 return
-            # Держим стенку, пока товар идёт вдоль неё на ветвь.
-            if now >= command["retract_at"]:
+            if now >= command["deploy_at"]:
                 self.scheduled.popleft()
                 self.motor.setVelocity(float(command["omega"]))
                 self.motor.setPosition(self.park_angle)
                 self.simple_state = "pushing"
                 self.simple_deadline = now + self._sweep_timeout(self.park_angle)
                 print(
-                    f"[tray_controller x={self.trigger_x}] BASELINE проход "
-                    f"завершён, возврат в покой при omega={command['omega']:.2f} рад/с"
+                    f"[tray_controller x={self.trigger_x}] BASELINE толчок "
+                    f"omega={command['omega']:.2f} рад/с, "
+                    f"опоздание={max(0.0, now - command['deploy_at']):.3f} с"
                 )
             return
         if self.simple_state == "pushing":
@@ -991,29 +916,14 @@ class TrayController:
                     f"{now - command['retract_at']:.3f} с"
                 )
                 continue
-            # Ждём момента подъёма: до него лоток стоит вдоль ленты и не
-            # мешает чужим товарам.
-            if now < command["ready_at"]:
-                return
-            conflict = self._foreign_conflict(now, command["retract_at"])
-            if conflict is not None:
-                # Поднять сейчас — значит перехватить чужой товар и сломать
-                # ЕГО маршрут. Свой пропускаем осознанно и говорим об этом.
-                self.scheduled.popleft()
-                print(
-                    f"[tray_controller x={self.trigger_x}] BASELINE конфликт: "
-                    f"чужой товар проходит {conflict[0]:.2f}-{conflict[1]:.2f} с, "
-                    f"своё окно {now:.2f}-{command['retract_at']:.2f} с — "
-                    f"класс {command['category']} пропущен, стенку не поднимаю"
-                )
-                return
+            # Своё событие получено — поднимаем стенку СЕЙЧАС и ждём в ней
+            # предсказанного момента толчка.
             self.motor.setVelocity(float(self.motor.getMaxVelocity()))
             self.motor.setPosition(self.ready_angle)
             self.simple_state = "preparing"
             print(
                 f"[tray_controller x={self.trigger_x}] BASELINE готовность: "
-                f"стенка поднята до {command['retract_at']:.3f} с "
-                f"(опоздание подъёма {max(0.0, now - command['ready_at']):.3f} с)"
+                f"стенка поднята, толчок в {command['deploy_at']:.3f} с"
             )
             return
 
