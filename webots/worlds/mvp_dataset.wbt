@@ -1,0 +1,481 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackground.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/floors/protos/Floor.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/ThreadMetalPlate.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Door.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/GlossyPaint.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/obstacles/protos/OilBarrel.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pipes/protos/LJoint.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pallet/protos/WoodenPallet.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pallet/protos/WoodenPalletStack.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/LeverValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/LargeValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/pipes/protos/PipeSection.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/factory/valves/protos/SmallValve.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Wall.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/Roughcast.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/cabinet/protos/Cabinet.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/hospital/protos/EmergencyExitSign.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
+EXTERNPROTO "../protos/MvpConveyorSystem.proto"
+EXTERNPROTO "../protos/MvpSortingTray.proto"
+EXTERNPROTO "../protos/SensorRig.proto"
+EXTERNPROTO "../protos/CollectionBin.proto"
+IMPORTABLE EXTERNPROTO "../protos/Product.proto"
+
+WorldInfo {
+  title "Физический MVP: конвейер с товарами из эталонного датасета (webots/worlds/dataset)"
+  basicTimeStep 1
+  randomSeed 20250729
+  contactProperties [
+    ContactProperties {
+      material1 "product material"
+      material2 "материал движущейся ленты"
+      coulombFriction [
+        1.2
+      ]
+      bounce 0
+      softCFM 0.0001
+    }
+    ContactProperties {
+      material1 "product material"
+      material2 "материал сортировочного лотка"
+      coulombFriction [
+        0.9
+      ]
+      bounce 0
+      softCFM 0.0001
+    }
+  ]
+}
+Viewpoint {
+  orientation 0.11026805810044489 0.5765078343790265 -0.8096169910904548 1.083571230746922
+  position -8.519184756762696 2.425249738178377 7.682023457475503
+}
+TexturedBackground {
+  texture "empty_office"
+}
+PointLight {
+  attenuation 0 0 1
+  intensity 10
+  location -3 -5 3
+  radius 200
+  castShadows TRUE
+}
+PointLight {
+  attenuation 0 0 1
+  intensity 9.6
+  location 1 -5 3
+  castShadows TRUE
+}
+Floor {
+  translation 0 -4.3 0
+  name "floor(1)"
+  size 20 16.4
+  tileSize 1 1
+  appearance ThreadMetalPlate {
+  }
+}
+Door {
+  translation 10.04 -4 3.27
+  rotation 0 0 1 3.141592
+  name "door(1)"
+  position -0.00044865954324998115
+  doorAppearance GlossyPaint {
+    baseColor 0.16 0.16 0.16
+  }
+  frameAppearance GlossyPaint {
+    baseColor 0.35 0.3503166247043564 0.35
+  }
+}
+OilBarrel {
+  translation 9.337425 2.8961435 0.44
+  rotation 0 0 1 2.87325
+  name "oil barrel(1)"
+}
+OilBarrel {
+  translation 8.4218847 2.1373536 0.44
+  rotation 0 0 1 2.87325
+  name "oil barrel(2)"
+}
+OilBarrel {
+  translation 8.2750954 3.0222101 0.44
+  rotation 0 0 1 -0.340335
+}
+Door {
+  translation -10.05 0 0.02
+  position -0.000448659543250464
+  doorAppearance GlossyPaint {
+    baseColor 0.16 0.16 0.16
+  }
+  frameAppearance GlossyPaint {
+    baseColor 0.35 0.3503166247043564 0.35
+  }
+}
+Floor {
+  translation 0 -4.22 7
+  rotation 1 0 0 3.141592
+  size 20 16.4
+  tileSize 1 1
+  appearance PBRAppearance {
+    baseColorMap ImageTexture {
+      url [
+        "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/default/worlds/textures/asphalt.jpg"
+      ]
+    }
+    roughness 1
+    metalness 0
+  }
+}
+LJoint {
+  translation -7.571 3.19 0.712
+  rotation 0 0 1 -1.5708
+  name "L joint pipe(1)"
+}
+LJoint {
+  translation -7.571 3.277 2.422
+  rotation -0.577350278331609 0.577350264618634 0.577350264618634 2.094395086923155
+}
+WoodenPallet {
+  translation -3.05 -12.1 0.52
+  rotation 0.44721372362178063 0.44721372362178063 0.7745965212991105 -1.82348
+}
+WoodenPalletStack {
+  translation -6.8424942 -11.754332 0
+  name "wooden pallet stack(1)"
+  palletNumber 6
+}
+WoodenPalletStack {
+  translation -5.2560137 -11.74814 0
+  palletNumber 20
+}
+LeverValve {
+  translation -7.5791585 3 0.692
+  rotation 0 0 1 -1.5708
+}
+LargeValve {
+  translation -5.7149744 2.9726835 0.706
+  rotation 0 0 1 -1.5708
+}
+PipeSection {
+  translation -7.5740452 3 0.18
+  name "pipe section(1)"
+  height 1.2
+}
+PipeSection {
+  translation -5.2940471 3 0.7
+  rotation 0 1 0 1.5708
+  name "pipe section(2)"
+  height 0.9
+  radius 0.02
+}
+PipeSection {
+  translation -7.5720026 3.234 1.56
+  name "pipe section(3)"
+  height 1.6
+}
+PipeSection {
+  translation -4.8579962 3 0.35
+  name "pipe section(4)"
+  height 0.7
+  radius 0.02
+}
+PipeSection {
+  translation -6.6249962 3 0.70600102
+  name "pipe section(5)"
+  height 1.7
+}
+PipeSection {
+  translation -7.572 3.74 2.4659975
+  rotation 1 0 0 -1.5708
+  name "pipe section(6)"
+  height 0.8
+}
+PipeSection {
+  translation -5.714996 3.37 0.65600436
+  rotation 1 0 0 1.5708
+  height 0.8
+}
+SmallValve {
+  translation -4.8638332 3 0.707
+  rotation 0 0 1 -1.5708
+}
+Wall {
+  translation 0 3.82 0
+  name "wall(1)"
+  size 20 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 5 1.75
+    }
+  }
+}
+Cabinet {
+  translation -0.46 3.84 0
+  rotation 0 0 1 -1.5707963267948966
+  name "cabinet(1)"
+  columnsWidths [
+    1.3, 0.17, 0.17
+  ]
+  layout [
+    "Shelf (1, 5, 3, 0)"
+    "Shelf (1, 4, 3, 0)"
+    "Shelf (1, 3, 3, 0)"
+    "Shelf (1, 2, 3, 0)"
+  ]
+}
+Cabinet {
+  translation 1.49 3.84 0
+  rotation 0 0 1 -1.5707963267948966
+  columnsWidths [
+    1, 1
+  ]
+  layout [
+    "RightSidedDoor (1, 1, 1, 5, 1.5)"
+    "LeftSidedDoor (2, 1, 1, 5, 1.5)"
+  ]
+}
+Wall {
+  translation 0 -12.5 0
+  name "wall(2)"
+  size 20 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 5 1.75
+    }
+  }
+}
+Wall {
+  translation -10 -4.3 0
+  rotation 0 0 1 1.5708
+  name "wall(3)"
+  size 16.5 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 4.125 1.725
+    }
+  }
+}
+Wall {
+  translation 10 -4.3 0
+  rotation 0 0 1 -1.5708
+  size 16.5 0.2 7
+  appearance Roughcast {
+    textureTransform TextureTransform {
+      scale 4.125 1.725
+    }
+  }
+}
+EmergencyExitSign {
+  translation 9.82 -4.02 5.45
+  rotation 0.5773509358560258 -0.577349935856137 -0.577349935856137 2.09439
+}
+EmergencyExitSign {
+  translation -9.83 -0.01 2.3
+  rotation 0.5773489358550934 0.5773519358547601 0.5773499358549823 2.0944
+  name "emergency exit sign(1)"
+}
+Solid {
+  translation 9.25 -3.95 3.21
+  rotation 1 0 0 1.5707963267948966
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.8 0.8 0.8
+        baseColorMap ImageTexture {
+          url [
+            "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/default/worlds/textures/steel_floor.jpg"
+          ]
+        }
+        roughness 0.5
+        metalness 0
+        textureTransform TextureTransform {
+          scale 2 2
+        }
+      }
+      geometry Box {
+        size 1.5 0.12 2.6
+      }
+    }
+  ]
+}
+StraightStairsRail {
+  translation 8.52 -2.73 3.27
+  rotation 0 0 1 -1.5708
+  name "straight stairs rail(1)"
+  run 2.5
+  rise 0
+  newelHeight 0.89
+  balusterHeight 0.9
+  nBalusters 9
+  appearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+    }
+  }
+}
+StraightStairsRail {
+  translation 8.57 -5.23 3.27
+  run 1.3
+  rise 0
+  newelHeight 0.89
+  balusterHeight 0.9
+  nBalusters 5
+  appearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+    }
+  }
+}
+StraightStairs {
+  translation 9.201 0.17 0
+  rotation 0 0 1 -1.5708
+  stepSize 0.3 1.34 0.01
+  stepRise 0.297
+  nSteps 10
+  stepAppearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+      scale 3 1
+    }
+  }
+  stringerAppearance PBRAppearance {
+    baseColor 0.8 0.8 0.8
+    roughness 0.5
+    metalness 0
+    textureTransform TextureTransform {
+      rotation 1.5708
+      scale 3 3
+    }
+  }
+  leftRail []
+  rightRail [
+    StraightStairsRail {
+      run 3
+      rise 2.97
+      newelHeight 0.862
+      balusterHeight 0.83
+      nBalusters 12
+      appearance PBRAppearance {
+        baseColor 0.8 0.8 0.8
+        roughness 0.5
+        metalness 0
+        textureTransform TextureTransform {
+          rotation 1.5708
+        }
+      }
+    }
+  ]
+}
+DEF CONVEYOR_SYSTEM Robot {
+  children [
+    MvpConveyorSystem {
+    }
+  ]
+  name "конвейерная система MVP"
+  locked TRUE
+  controller "mvp_conveyor_controller"
+  controllerArgs [
+    "--speed"
+    "1"
+    "--reverse-motor"
+    "belt_b_motor"
+  ]
+  customData "{\"geometry_version\":1,\"speed_m_s\":1.0,\"belt_width_m\":0.52,\"branch_belt_width_m\":0.74,\"transport_direction\":-1,\"belts\":[{\"id\":\"main\",\"def\":\"CONV_MAIN\",\"footprint_local\":[[-2.3635,-0.26],[2.3635,-0.26],[2.3635,0.26],[-2.3635,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-2.3635,0.0],[2.3635,0.0]]},{\"id\":\"start\",\"def\":\"CONV_START\",\"footprint_local\":[[-0.663,-0.26],[0.663,-0.26],[0.663,0.26],[-0.663,0.26]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"B\",\"def\":\"CONV_B\",\"footprint_local\":[[-1.143,-0.26],[1.143,-0.26],[1.143,0.26],[-1.143,0.26]],\"velocity_local_m_s\":[-1.0,0.0],\"centerline_local\":[[-1.143,0.0],[1.143,0.0]]},{\"id\":\"C\",\"def\":\"CONV_C\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]},{\"id\":\"D\",\"def\":\"CONV_D\",\"footprint_local\":[[-0.663,-0.37],[0.663,-0.37],[0.663,0.37],[-0.663,0.37]],\"velocity_local_m_s\":[1.0,0.0],\"centerline_local\":[[-0.663,0.0],[0.663,0.0]]}]}"
+  supervisor TRUE
+}
+# ЭКСПЕРИМЕНТ: рабочий орган временно возвращён с плоской лопатки (Box) на
+# исходный STL-серп covsh_less_m.stl — проверка гипотезы, что зачерпывающая
+# форма (не только толкающая) переносит товары, которые плоская лопатка не
+# дотягивала через 52-мм зазор main/ветка (docs/tray_activation_algorithm.md).
+#
+# branchBeltWidth 1.0 -> 0.74, ось и поворот лотков — финальные координаты,
+# подобранные и сохранённые из живого Webots (Scene Tree), не поиском по
+# сетке офлайн. Проверено пересечением точных полигонов (Shapely):
+# overlap с главной лентой и со своей веткой в покое у ОБОИХ лотков
+# практически нулевой (<0.0001 м² при площади лотка 0.0067 м²). Живой тест
+# на коробке 500x500x375 (honest-масштабированный STL, не просто изменённый
+# collisionSize) подтверждён визуально.
+#
+# rotation у D задан через отрицательную ось (0 0 -1, отрицательный угол) —
+# эквивалент положительной оси с тем же по модулю углом, что и у C; это
+# стандартный способ Webots-экспорта выразить зеркальное расположение.
+# Числа НЕ переносятся на плоскую лопатку или другой поворот без пересчёта.
+MvpSortingTray {
+  translation 0.416 -4.73 0.504
+  rotation 0 0 1 0.781593
+  name "лоток C"
+  controllerArgs [
+    "--classes"
+    "C"
+    "--reverse"
+    "--reference-def"
+    "CONVEYOR_SYSTEM"
+  ]
+  baseColor 1 0.0946212 0.184497
+}
+MvpSortingTray {
+  translation -1.24906 -4.71532 0.504
+  rotation 0 0 -1 -0.781595307179586
+  name "лоток D"
+  controllerArgs [
+    "--classes"
+    "D"
+    "--reverse"
+    "--reference-def"
+    "CONVEYOR_SYSTEM"
+  ]
+  baseColor 0.475959 0.969894 0
+}
+CollectionBin {
+  translation 0.670005 -3.392 0.501
+  name "приёмник C"
+}
+CollectionBin {
+  translation -0.739995 -3.392 0.501
+  name "приёмник D"
+}
+CollectionBin {
+  translation -2.68 -6.513 0.501
+  rotation 0 0 1 3.14159265359
+  name "приёмник B"
+}
+DEF RECONSTRUCTION SensorRig {
+  translation 3.1 -5.03 0.501
+  rotation 0 0 1 3.1415926536
+  name "измерительный портал MVP"
+  mode "continuous"
+}
+DEF SPAWNER Robot {
+  translation 3.43 -5.03 0.8
+  name "подача товаров на conv_start"
+  controller "product_spawner"
+  controllerArgs [
+    "--products-dir"
+    "webots/worlds/dataset"
+    "--interval"
+    "0.7"
+    "--count"
+    "500"
+    "--spawn-x"
+    "3.43"
+    "--spawn-y"
+    "-5.03"
+    "--spawn-z"
+    "0.503"
+    "--start-delay"
+    "1"
+  ]
+  supervisor TRUE
+}

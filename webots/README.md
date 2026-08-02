@@ -59,6 +59,37 @@ Python из `.venv`, где уже установлены NumPy и OpenCV. Дл�
 времени и `RTF = Δt_sim / Δt_wall`. Эти две величины нельзя смешивать; подробнее
 они разобраны в разделе «Скорость симуляции и RTF» ниже.
 
+### Дополнительные готовые миры MVP
+
+Кроме `mvp.wbt`, в `webots/worlds/` лежат четыре производных мира — та же
+физическая линия (`MvpConveyorSystem`, оба лотка, приёмники, портал), только
+с другим источником товаров или вовсе без работающих контроллеров. Каждый
+открывается через `--world`:
+
+```bash
+.venv/bin/python scripts/webots/run.py --world mvp_box.wbt
+.venv/bin/python scripts/webots/run.py --world mvp_dataset.wbt
+.venv/bin/python scripts/webots/run.py --world mvp_custom.wbt
+.venv/bin/python scripts/webots/run.py --world mvp_geometry_editor.wbt
+```
+
+| Мир | Источник товаров | Назначение |
+|---|---|---|
+| `mvp_box.wbt` | один `box_400_400_300` по кругу | нагрузочный тест: только один товар, интервал 0.7 с (~700 мм при 1 м/с) |
+| `mvp_dataset.wbt` | `webots/worlds/dataset/` (492 меша, рекурсивно) | прогон полного пайплайна на эталонном датасете, тот же интервал |
+| `mvp_custom.wbt` | `webots/assets/products_custom/` (пусто, положите свои STL) | прогон на произвольном наборе товаров — см. `products_custom/README.md` |
+| `mvp_geometry_editor.wbt` | — | у всех узлов `controller "<none>"`, спавнер убран; только солиды/джойнты/`Track` — свободно двигайте геометрию и лотки, сохраняйте Ctrl+S |
+
+`mvp_dataset.wbt` и `mvp_custom.wbt` используют `product_spawner.py --products-dir`
+вместо `--sequence`/`catalog.json`: размер/масса/цвет товара считаются на лету
+из сырого STL (без поиска устойчивой позы, в отличие от `prepare_assets.py`) и
+кешируются в `webots/assets/products_cache/` (не в git). Интервал 0.7 с и
+скорость линии 1 м/с в `customData` дают ~700 мм между товарами на входной
+ленте — при плотной подаче одного и того же класса геометрический MPC не
+всегда успевает найти план на каждый товар (`missed_sort` в логе
+`tray_controller`); это ожидаемая проверка бюджета пропускной способности,
+а не баг мира.
+
 Исходная ручная расстановка `mvp.wbt` сохранена коммитом `e5d7d7d`.
 Проверенная механика объединена в `MvpConveyorSystem.proto`: штатные
 `TrackWheel`, `Track` и `LinearMotor` сохранены, прямоугольным
