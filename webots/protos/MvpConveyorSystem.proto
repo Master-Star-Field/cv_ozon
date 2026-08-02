@@ -36,6 +36,53 @@ PROTO MvpConveyorSystem [
     translation IS translation
     rotation IS rotation
     children [
+      DEF JUNCTION_PLATE_SHAPE Shape {
+        appearance PBRAppearance {
+          baseColor 0.35 0.37 0.40
+          roughness 0.6
+          metalness 0.3
+        }
+        geometry Box { size 0.740 0.052 0.020 }
+      }
+      # ПЕРЕХОДНЫЕ ПЛИТЫ через стык лента-ветвь (статичные Solid без physics).
+      # Между главной лентой и каждой ветвью остаётся сквозная щель: 52 мм у
+      # C и D, 82 мм у B. Полотно тут ни при чём — его boundingObject сплошной
+      # Box, а траки перекрываются на 38 мм. Проваливался именно стык: ручка
+      # шириной 14 мм уходит в него целиком. simcv/tray_planner сам это
+      # фиксирует в docstring belt_twist_batch — «точки в зазоре стыка опоры не
+      # дают… решается геометрией стенда». Вот она, геометрия стенда.
+      #
+      # Верх плиты 0.696 — между главной лентой (0.701) и ветвями C/D (0.691),
+      # то есть ступенька 5 мм в обе стороны вместо дыры. Для ветви B, чей верх
+      # тоже 0.701, плита ставится вровень.
+      # Координаты — габариты самих полотен, снятые загрузчиком, а не подбор.
+      DEF JUNCTION_PLATE_C Solid {
+        translation 0.710 -4.734 0.686
+        children [ USE JUNCTION_PLATE_SHAPE ]
+        name "переходная плита C"
+        boundingObject Box { size 0.740 0.052 0.020 }
+      }
+      DEF JUNCTION_PLATE_D Solid {
+        translation -0.670 -4.734 0.686
+        children [ USE JUNCTION_PLATE_SHAPE ]
+        name "переходная плита D"
+        boundingObject Box { size 0.740 0.052 0.020 }
+      }
+      Solid {
+        translation -1.530 -5.321 0.691
+        children [
+          Shape {
+            appearance PBRAppearance {
+              baseColor 0.35 0.37 0.40
+              roughness 0.6
+              metalness 0.3
+            }
+            geometry Box { size 0.740 0.082 0.020 }
+          }
+        ]
+        name "переходная плита B"
+        boundingObject Box { size 0.740 0.082 0.020 }
+      }
       Pose {
         translation IS mainTranslation
         rotation IS mainRotation
