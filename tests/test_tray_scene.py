@@ -21,7 +21,7 @@ MVP_WORLD = ROOT / "webots" / "worlds" / "mvp.wbt"
 # отдельно, с учётом translation+rotation из MvpSortingTray.proto (меш уже
 # заранее отмасштабирован в метры на диске — см. covsh_500mm_m.stl).
 TRAY_MESH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_less_m.stl"
-REAL_TRAY_MESH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_700m_m.stl"
+REAL_TRAY_MESH = ROOT / "webots" / "assets" / "conveyors" / "mvp" / "covsh_500mm_m.stl"
 # Посадка ковша: начало координат STL и есть кромка у оси шарнира, поэтому
 # перенос — только подъём по Z, а поворот разворачивает серп вокруг его
 # СОБСТВЕННОЙ длинной оси, подставляя товару вогнутую сторону
